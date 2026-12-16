@@ -109,53 +109,117 @@ function enemyCards(dd, me, analyzed, myValue, myLevel, owned) {
   }).sort((a, b) => b.threat - a.threat);
 }
 
+/** A finished item, as the window shows it, with what it costs you now. */
+function entry(dd, id, ownedList, gold, extra = {}) {
+  const it = dd.item(id);
+  if (!it) return null;
+  const p = counter.nextPurchase(dd, id, ownedList, gold);
+  return {
+    id: it.id, name: it.name, image: it.image, gold: it.gold,
+    cost: p ? p.cost : it.gold,
+    affordable: !!(p && p.complete),
+    missing: p && !p.complete ? p.remaining : 0,
+    buyNow: p && !p.complete ? p.buyNow : null,
+    ...extra,
+  };
+}
+
 /**
- * Ordered shopping list mixing the build and the counters, with priority labels.
- * plan: { core: [ids], boots: id|null, situational: [ids] }
+ * The champion's core build, always in the same order: first item, boots, second, third.
+ * It never changes during the game; enemies only decide the situational items after it.
  */
-function buyPriority(dd, plan, rec, ownedList, gold, analyzed, limit = 6) {
+function coreSteps(dd, plan, ownedList, gold) {
   const owned = new Set(ownedList.map((i) => dd.canonicalId(i)));
   const hasBoots = [...owned].some((id) => dd.isBoots(id));
-  const legendaryCount = [...owned].filter((id) => dd.isLegendary(id)).length;
+  const order = [];
+  if (plan.core[0]) order.push({ id: plan.core[0], slot: 'أول غرض أساسي' });
+  if (plan.boots) order.push({ id: plan.boots, slot: 'الحذاء', boots: true });
+  plan.core.slice(1).forEach((id, i) => order.push({ id, slot: i === 0 ? 'ثاني غرض أساسي' : 'ثالث غرض أساسي' }));
+  let nextFound = false;
+  return order.map((o) => {
+    const done = o.boots ? hasBoots : owned.has(o.id);
+    const e = entry(dd, o.id, ownedList, gold, { slot: o.slot, done, boots: !!o.boots });
+    if (!e) return null;
+    if (!done && !nextFound) { e.next = true; nextFound = true; }
+    return e;
+  }).filter(Boolean);
+}
+
+/**
+ * Situational items for this game: what the champion usually builds after the core,
+ * ranked by how much it answers these enemies.
+ * popular: [{ id, pickRate }] from the build (most played first).
+ */
+function situational(dd, plan, rec, ownedList, gold, analyzed, limit = 5) {
+  const owned = new Set(ownedList.map((i) => dd.canonicalId(i)));
+  const core = new Set(plan.core);
   const byName = Object.fromEntries(analyzed.map((e) => [e.champion.name, e]));
-  const list = [];
-  const add = (id, tag, reason, extra = {}) => {
-    if (!id || owned.has(id) || list.some((x) => x.id === id)) return;
-    const it = dd.item(id);
-    if (!it) return;
-    const p = counter.nextPurchase(dd, id, ownedList, gold);
-    list.push({
-      id, name: it.name, image: it.image, tag, reason,
-      cost: p ? p.cost : it.gold,
-      affordable: !!(p && p.complete),
-      missing: p && !p.complete ? p.remaining : 0,
-      buyNow: p && !p.complete ? p.buyNow : null,
-      ...extra,
-    });
-  };
-  const counterEntry = (c) => ({
-    against: (c.against || []).map((n) => byName[n]).filter(Boolean).map((e) => ({ name: e.champion.name, image: e.champion.image, kda: `${e.kills}/${e.deaths}/${e.assists}` })),
+  const vs = (names) => (names || []).map((n) => byName[n]).filter(Boolean).map((e) => ({ name: e.champion.name, image: e.champion.image, kda: e.kills === undefined ? '' : `${e.kills}/${e.deaths}/${e.assists}` }));
+  const pool = new Map();
+  plan.situational.forEach((id, i) => {
+    if (core.has(id) || owned.has(id)) return;
+    // Items players really build on the champion get a head start, the most played the most.
+    pool.set(id, { id, score: 0.3 - i * 0.03, popular: true, reasons: [], against: [], critical: false, important: false });
   });
-
-  const coreLeft = plan.core.filter((id) => !owned.has(id));
-  const critical = rec.items.filter((c) => c.critical);
-  const important = rec.items.filter((c) => c.important && !c.critical);
-  const optional = rec.items.filter((c) => !c.important);
-
-  if (legendaryCount < 6) {
-    if (coreLeft[0]) add(coreLeft[0], { t: plan.core.indexOf(coreLeft[0]) === 0 ? 'أول غرض أساسي' : 'الغرض الأساسي التالي', c: 'core' }, 'من أول 3 أغراض أساسية للبطل');
-    for (const c of critical) add(c.id, { t: 'مهم جدًا', c: 'crit' }, c.reasons[0], counterEntry(c));
-    if (!hasBoots) {
-      const b = rec.boots ? rec.boots.id : plan.boots;
-      add(b, { t: 'الحذاء', c: 'mid' }, rec.boots ? rec.boots.reason : 'الحذاء');
-    }
-    for (const id of coreLeft.slice(1)) add(id, { t: 'أساسي', c: 'mid' }, 'من أول 3 أغراض أساسية للبطل');
-    for (const c of important) add(c.id, { t: 'مهم', c: 'imp' }, c.reasons[0], counterEntry(c));
-    for (const id of plan.situational) add(id, { t: 'من البِلد', c: 'low' }, 'من الأغراض اللي يبنيها اللاعبين على البطل');
-    for (const c of optional) add(c.id, { t: 'إذا احتجت', c: 'low' }, c.reasons[0], counterEntry(c));
-  } else {
-    for (const c of critical.concat(important)) add(c.id, { t: c.critical ? 'مهم جدًا' : 'مهم', c: c.critical ? 'crit' : 'imp' }, c.reasons[0], counterEntry(c));
+  for (const c of rec.items) {
+    if (core.has(c.id) || owned.has(c.id)) continue;
+    const p = pool.get(c.id) || { id: c.id, score: 0, popular: false, reasons: [], against: [], critical: false, important: false };
+    p.score += c.score;
+    p.reasons = c.reasons;
+    p.against = c.against;
+    p.critical = c.critical;
+    p.important = c.important;
+    p.threats = c.threats || [];
+    pool.set(c.id, p);
   }
+  const ranked = [...pool.values()].sort((a, b) => b.score - a.score);
+  // Two items sharing a unique passive can not both be built.
+  const used = new Set();
+  const out = [];
+  for (const r of ranked) {
+    const it = dd.item(r.id);
+    if (!it || !dd.isLegendary(r.id)) continue;
+    if (it.passives.some((x) => used.has(x))) continue;
+    it.passives.forEach((x) => used.add(x));
+    const tag = r.critical ? { t: 'مهم جدًا', c: 'crit' } : r.important ? { t: 'مهم', c: 'imp' } : r.popular ? { t: plan.statsBased ? 'يبنونه على البطل' : 'يناسب البطل', c: 'low' } : { t: 'مفيد', c: 'low' };
+    const reason = r.reasons[0] || (plan.statsBased ? 'من الأغراض اللي يبنيها اللاعبين على البطل بعد البِلد الأساسي' : 'يناسب البطل بعد البِلد الأساسي');
+    out.push(entry(dd, r.id, ownedList, gold, { tag, reason, reasons: r.reasons, threats: r.threats || [], popular: r.popular, against: vs(r.against), critical: r.critical, important: r.important }));
+    if (out.length >= limit) break;
+  }
+  return out.filter(Boolean);
+}
+
+/**
+ * Before the core is done, a very important answer is bought as its cheap part only
+ * (e.g. Executioner's Calling for anti-heal), and finished after the core.
+ */
+function rushComponent(dd, me, sit, coreDone, ownedList) {
+  if (coreDone) return null;
+  const owned = new Set(ownedList.map((i) => dd.canonicalId(i)));
+  for (const s of sit) {
+    if (!s.critical) continue;
+    const rec = counter.RULE_BY_ID;
+    const full = dd.item(s.id);
+    // Only answers that work from their part alone: anti-heal, shield breaking, cleanse.
+    const threats = (s.threats || []).filter((t) => RUSHABLE.includes(t) && rec[t]);
+    const parts = (full ? full.from : []).map((id) => dd.items[id]).filter((it) => it && it.gold <= 1300 && !owned.has(it.id));
+    let best = null;
+    for (const part of parts) {
+      const m = threats.reduce((a, t) => Math.max(a, rec[t].match(part, me) || 0), 0);
+      if (m > 0 && (!best || part.gold < best.gold)) best = part;
+    }
+    if (best) return { id: best.id, name: best.name, image: best.image, gold: best.gold, forItem: { id: full.id, name: full.name, image: full.image }, against: s.against, reason: s.reason };
+  }
+  return null;
+}
+
+const RUSHABLE = ['healing', 'shielding', 'cc'];
+
+/** One shopping order: the core first, then the situational items. */
+function buyPriority(core, sit, limit = 6) {
+  const list = [];
+  for (const c of core) if (!c.done) list.push({ ...c, tag: { t: c.slot, c: c.boots ? 'boots' : 'core' }, reason: c.boots ? 'من البِلد الأساسي' : 'البِلد الأساسي للبطل: لا تغيّره', against: [] });
+  for (const s of sit) list.push(s);
   return list.slice(0, limit);
 }
 
@@ -183,4 +247,4 @@ function swaps(dd, rec, ownedList, weights, gameMinutes) {
   return out;
 }
 
-module.exports = { itemsValue, enemyCards, buyPriority, swaps, countersForEnemy, tagsFor };
+module.exports = { itemsValue, enemyCards, buyPriority, coreSteps, situational, rushComponent, swaps, countersForEnemy, tagsFor };

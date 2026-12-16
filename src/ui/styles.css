@@ -202,3 +202,15 @@ body.compact .hide-compact { display: none; }
 .pill.aram { color: #8cc6ff; border-color: #24496b; }
 .bench { display: flex; gap: 8px; align-items: center; padding: 6px; background: var(--panel2); border-radius: 8px; margin-bottom: 4px; border: 1px solid transparent; }
 .bench.best { border-color: var(--gold); }
+.cstep { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 8px; background: var(--panel2); margin-bottom: 5px; border: 1px solid transparent; }
+.cstep .num { min-width: 22px; height: 22px; border-radius: 50%; background: var(--line); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.cstep .pimg { width: 36px; height: 36px; border-radius: 6px; }
+.cstep.done { opacity: .55; }
+.cstep.done .num { background: #1d4a35; color: var(--good); }
+.cstep.next { border-color: var(--gold); background: linear-gradient(180deg, #2a2412, var(--panel2)); }
+.rush { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 8px; border: 1px dashed #6b2a2c; background: #2a1214; margin: 8px 0; }
+.rush img { width: 36px; height: 36px; border-radius: 6px; }
+.kcard .minis { display: flex; gap: 2px; margin-top: 4px; }
+.kcard img.mini { width: 20px; height: 20px; border-radius: 4px; }
+.sitrow { display: flex; gap: 8px; align-items: center; padding: 5px; background: var(--panel2); border-radius: 8px; margin-bottom: 4px; }
+.sitrow img { width: 32px; height: 32px; border-radius: 6px; }

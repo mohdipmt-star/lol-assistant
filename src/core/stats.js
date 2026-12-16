@@ -14,7 +14,7 @@ function bump(obj, key, win) {
 function bayes([g, w], prior = 0.5, k = 8) { return (w + prior * k) / (g + k); }
 
 function emptyEntry() {
-  return { games: 0, wins: 0, items: {}, boots: {}, builds: {}, starters: {}, runes: {}, spells: {}, skills: {}, firstSkills: {} };
+  return { games: 0, wins: 0, items: {}, boots: {}, builds: {}, starters: {}, runes: {}, spells: {}, skills: {}, firstSkills: {}, ksBuilds: {}, ksItems: {} };
 }
 
 /** Purchases, skill order and starting items of each participant, from a timeline. */
@@ -143,11 +143,15 @@ class StatsDb {
 
   addParticipant(entry, p, tl) {
     const win = !!p.win;
+    // The build that goes with the rune page: keyed by its keystone.
+    const ks = p.perks && p.perks.styles && p.perks.styles[0] && p.perks.styles[0].selections[0] ? p.perks.styles[0].selections[0].perk : null;
+    entry.ksBuilds = entry.ksBuilds || {};
+    entry.ksItems = entry.ksItems || {};
     entry.games += 1;
     if (win) entry.wins += 1;
     const finals = [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5].filter(Boolean).map((i) => this.dd.canonicalId(i));
     for (const id of new Set(finals)) {
-      if (this.dd.isLegendary(id)) bump(entry.items, id, win);
+      if (this.dd.isLegendary(id)) { bump(entry.items, id, win); if (ks) bump(entry.ksItems, `${ks}|${id}`, win); }
       else if (this.dd.isBoots(id)) bump(entry.boots, id, win);
     }
     if (tl) {
@@ -156,7 +160,10 @@ class StatsDb {
         const id = this.dd.canonicalId(pu.id);
         if (this.dd.isLegendary(id) && !order.includes(id)) order.push(id);
       }
-      if (order.length >= 3) bump(entry.builds, order.slice(0, 3).join('-'), win);
+      if (order.length >= 3) {
+        bump(entry.builds, order.slice(0, 3).join('-'), win);
+        if (ks) bump(entry.ksBuilds, `${ks}|${order.slice(0, 3).join('-')}`, win);
+      }
       const start = tl.purchases.filter((x) => x.t < 60000).map((x) => x.id).sort((a, b) => a - b);
       if (start.length) bump(entry.starters, start.join(','), win);
       if (tl.skills.length >= 9) {
@@ -241,7 +248,7 @@ class StatsDb {
 function mergeInto(out, e) {
   out.games += e.games;
   out.wins += e.wins;
-  for (const k of ['items', 'boots', 'builds', 'starters', 'runes', 'spells', 'skills', 'firstSkills']) {
+  for (const k of ['items', 'boots', 'builds', 'starters', 'runes', 'spells', 'skills', 'firstSkills', 'ksBuilds', 'ksItems']) {
     for (const [key, [g, w]] of Object.entries(e[k] || {})) {
       const v = out[k][key] || (out[k][key] = [0, 0]);
       v[0] += g;
@@ -267,6 +274,26 @@ function topList(table, n, map) {
     .sort((a, b) => b[1][0] - a[1][0])
     .slice(0, n)
     .map(([key, v]) => ({ ...map(key), games: v[0], winRate: v[1] / v[0] }));
+}
+
+/** For each keystone: the builds and items of the players who used it. */
+function keystoneTables(e, games) {
+  const out = {};
+  for (const [key, v] of Object.entries(e.ksBuilds || {})) {
+    const [ks, b] = key.split('|');
+    const t = out[ks] || (out[ks] = { builds: [], items: [] });
+    t.builds.push({ ids: b.split('-').map(Number), games: v[0], winRate: v[1] / v[0] });
+  }
+  for (const [key, v] of Object.entries(e.ksItems || {})) {
+    const [ks, id] = key.split('|');
+    const t = out[ks] || (out[ks] = { builds: [], items: [] });
+    t.items.push({ id: Number(id), games: v[0], winRate: v[1] / v[0], pickRate: v[0] / games });
+  }
+  for (const t of Object.values(out)) {
+    t.builds.sort((a, b) => b.games - a.games).splice(8);
+    t.items.sort((a, b) => b.games - a.games).splice(12);
+  }
+  return out;
 }
 
 function parseRuneKey(key) {
@@ -309,6 +336,7 @@ function summarize(e, dd) {
     winRate: e.wins / games,
     patch: e.patch,
     builds: topList(e.builds, 8, (k) => ({ ids: k.split('-').map(Number) })),
+    keystones: keystoneTables(e, games),
     bootsList: topList(e.boots, 5, (k) => ({ id: Number(k) })),
     starters: topList(e.starters, 5, (k) => ({ items: k.split(',').map(Number) })),
     runePages: topList(e.runes, 8, parseRuneKey),

@@ -137,6 +137,35 @@ const names = (r) => r.items.map((i) => dd.items[i.id].nameEn);
     assert.ok(!db.addMatch({ metadata: { matchId: 'ME1_0' }, info: { gameVersion: '16.24.1', gameDuration: 1800, participants: [] } }, null), 'duplicate ignored');
   });
 
+  await test('each rune page keeps its own fixed core build', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lol-'));
+    const db = new StatsDb(new Store(dir), dd);
+    const A = [byName('Yun Tal Wildarrows'), byName('Infinity Edge'), byName('Rapid Firecannon')];
+    const B = [byName('Kraken Slayer'), byName('Runaan\'s Hurricane'), byName('Infinity Edge')];
+    const page = (ks, sub) => ({ statPerks: { offense: 5005, flex: 5008, defense: 5011 }, styles: [{ style: 8000, selections: [{ perk: ks }, { perk: 9111 }, { perk: 9104 }, { perk: 8014 }] }, { style: sub, selections: sub === 8300 ? [{ perk: 8345 }, { perk: 8347 }] : [{ perk: 8444 }, { perk: 8451 }] }] });
+    for (let m = 0; m < 60; m++) {
+      const lt = m % 2 === 0;
+      const build = lt ? A : B;
+      const participants = Array.from({ length: 10 }, (_, i) => ({
+        participantId: i + 1, puuid: 'k' + i, teamId: i < 5 ? 100 : 200, win: i < 5 ? m % 3 !== 0 : m % 3 === 0,
+        championId: i === 0 ? C('Jinx').key : C(['Garen', 'Ahri', 'LeeSin', 'Thresh', 'Zed', 'Lux', 'Vi', 'Caitlyn', 'Leona'][i - 1]).key,
+        teamPosition: i === 0 ? 'BOTTOM' : 'TOP', item0: build[0], item1: build[1], item2: build[2], item3: 0, item4: 0, item5: 0,
+        summoner1Id: 4, summoner2Id: 7, perks: i === 0 ? page(lt ? 8008 : 8021, lt ? 8300 : 8400) : undefined,
+      }));
+      const events = build.map((id, k) => ({ type: 'ITEM_PURCHASED', participantId: 1, itemId: id, timestamp: 400000 + k * 300000 }));
+      db.addMatch({ metadata: { matchId: 'KS' + m }, info: { gameVersion: '16.24.1', gameDuration: 1800, queueId: 420, participants } }, { info: { frames: [{ events }] } });
+    }
+    const st = db.championStats(C('Jinx').key, 'BOTTOM', '16.24');
+    assert.ok(st.keystones['8008'] && st.keystones['8021'], 'builds per keystone');
+    const seen = new Set();
+    for (const style of ['aggressive', 'balanced', 'defensive']) {
+      const b = bestBuild(dd, C('Jinx'), 'BOTTOM', { stats: st, style });
+      const ks = b.runes.perks[0].id;
+      seen.add(ks);
+      assert.deepEqual(b.core.map((i) => i.id), ks === 8008 ? A : B, `${style}: core goes with keystone ${ks}`);
+    }
+  });
+
   await test('ARAM uses its own shop, starting gold and spells', () => {
     dd.setMode('aram');
     try {

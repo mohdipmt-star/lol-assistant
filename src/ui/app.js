@@ -74,7 +74,28 @@ function renderGame() {
   const skillHtml = sk ? `<div class="card next"><h2>رقّ المهارة الحين</h2><div class="row"><span class="skill big-skill">${esc(sk.key)}</span><div><b dir="auto">${esc(sk.name)}</b><div class="small muted">${sk.pointsLeft > 1 ? `عندك ${sk.pointsLeft} نقاط` : 'عندك نقطة مهارة'}${sk.generic ? ' · ترتيب عام' : ''}</div></div></div></div>` : '';
   const alertsHtml = (g.alerts && g.alerts.length) ? `<div class="card"><h2>تنبيهات</h2>${g.alerts.map((a) => `<div class="alert-row ${a.level}">${a.image ? `<img src="${esc(a.image)}" alt="">` : ''}<div><b>${esc(a.text)}</b><div class="small muted">${esc(a.sub)}</div></div></div>`).join('')}</div>` : '';
 
-  // Buy by priority
+  // The fixed core build of the chosen runes, then the situational items of this game.
+  const b0 = state.build;
+  const ks = b0 && b0.runes && b0.runes.perks[0];
+  const goldTxt = (p) => (p.affordable ? '<span class="good">معك ذهب يكفي</span>' : `<span class="muted">ينقصك ${p.missing}</span>${p.buyNow ? `<div class="small muted">اشترِ الحين: ${esc(p.buyNow.name)}</div>` : ''}`);
+  const coreHtml = (g.core || []).map((c, i) => `
+    <div class="cstep ${c.done ? 'done' : ''} ${c.next ? 'next' : ''}">
+      <span class="num">${c.done ? '✔' : i + 1}</span>${img(c, 'pimg')}
+      <div class="pbody"><b>${esc(c.name)}</b><div class="small muted">${esc(c.slot)}</div></div>
+      <div class="pgold">${c.done ? '<span class="good">عندك</span>' : goldTxt(c)}</div>
+    </div>`).join('');
+  const rushHtml = g.rush ? `<div class="rush">${img(g.rush)}<div><b>اشترِ ${esc(g.rush.name)} الحين (${g.rush.gold})</b>
+    <div class="small">قطعة من ${esc(g.rush.forItem.name)}: ${esc(g.rush.reason)}. كمّل الغرض بعد البِلد الثابت.</div></div></div>` : '';
+  const sitHtml = (g.situational || []).map((p, i) => `
+    <div class="prio ${p.tag.c}">
+      <span class="num">${i + 1}</span>${img(p, 'pimg')}
+      <div class="pbody">
+        <div class="ptitle"><b>${esc(p.name)}</b> <span class="ptag ${p.tag.c}">${esc(p.tag.t)}</span></div>
+        <div class="small muted">${esc(p.reason)}</div>
+        ${p.against && p.against.length ? `<div class="vs">${p.against.map((a) => `<span class="vschip">${img(a)}<b>${esc(a.name)}</b> <span class="muted">${esc(a.kda)}</span></span>`).join('')}</div>` : ''}
+      </div>
+      <div class="pgold">${goldTxt(p)}</div>
+    </div>`).join('') || '<div class="muted">ما فيه شي إضافي يحتاجه هالقيم</div>';
   const pr = (g.priority || []).map((p, i) => `
     <div class="prio ${p.tag.c}">
       <span class="num">${i + 1}</span>${img(p, 'pimg')}
@@ -107,8 +128,12 @@ function renderGame() {
   ${skillHtml || alertsHtml ? `<div class="grid" style="margin-bottom:12px">${skillHtml}${alertsHtml}</div>` : ''}
   <div class="grid two">
     <div class="card">
-      <div class="row" style="justify-content:space-between"><h2>اشترِ بالأولوية</h2><span class="muted small">ذهبك <b class="gold">${g.gold}</b></span></div>
-      ${pr}
+      <div class="row" style="justify-content:space-between"><h2>البِلد الثابت</h2><span class="muted small">ذهبك <b class="gold">${g.gold}</b></span></div>
+      <div class="small muted" style="margin-bottom:6px">${ks ? `لرونز ${esc(ks.name)} · ` : ''}أسلوب ${esc(state.styleNames[g.style] || '')} · ما يتغير خلال القيم${g.coreDone ? ' · <span class="good">خلّصته ✔</span>' : ''}</div>
+      ${coreHtml}
+      ${rushHtml}
+      <h3>السيتويشنال لهذا القيم ${g.coreDone ? '' : '<span class="small muted">(بعد البِلد الثابت)</span>'}</h3>
+      ${sitHtml}
       <h3>بدّل</h3>${sw}
     </div>
     <div class="card hide-compact">
@@ -155,11 +180,13 @@ function renderBuildCard(b) {
   const badge = b.stats ? `فوز ${pct(b.stats.winRate)}${b.pickRate ? ` · اختيار ${(b.pickRate * 100).toFixed(1)}%` : ''} · ${b.stats.games.toLocaleString('en')} مباراة` : conf;
   const opts = (b.runeOptions || []).map((o) => {
     const ks = state.styles && state.styles[o.style] && state.styles[o.style].runes.perks[0];
-    return ks ? `<button class="kcard ${b.style === o.style ? 'on' : ''}" data-style="${o.style}"><img src="${esc(ks.icon)}" alt=""><div><b>${esc(ks.name)}</b><div class="small muted">${esc(o.styleName)} · ${esc(SRC[o.source] || '')}${o.winRate ? ' · فوز ' + pct(o.winRate) : ''}</div></div></button>` : '';
+    const sb = state.styles && state.styles[o.style];
+    const coreIcons = sb ? [sb.boots, ...sb.core].filter(Boolean).map((i) => `<img class="mini" src="${esc(i.image)}" title="${esc(i.name)}" alt="">`).join('') : '';
+    return ks ? `<button class="kcard ${b.style === o.style ? 'on' : ''}" data-style="${o.style}"><img src="${esc(ks.icon)}" alt=""><div><b>${esc(ks.name)}</b><div class="small muted">${esc(o.styleName)} · ${esc(SRC[o.source] || '')}${o.winRate ? ' · فوز ' + pct(o.winRate) : ''}</div><div class="minis">${coreIcons}</div></div></button>` : '';
   }).join('');
   const sw = (id, on) => `<label class="switch"><input type="checkbox" data-setting="${id}" ${on ? 'checked' : ''}><span></span></label>`;
   const s = state.settings;
-  const situ = state.champSelect && state.champSelect.counters && state.champSelect.counters.length ? state.champSelect.counters : null;
+  const situ = state.champSelect && state.champSelect.situational && state.champSelect.situational.length ? state.champSelect.situational : null;
   return `
   <div class="card">
     <div class="row wrap" style="justify-content:space-between">
@@ -183,10 +210,11 @@ function renderBuildCard(b) {
     <div class="sec"><h3>البِلد في متجر اللعبة</h3>${sw('autoItemSet', s.autoItemSet)}<button class="btn ghost sm" data-act="importItemSet" ${state.client.connected ? '' : 'disabled'}>طبّق في العميل</button></div>
     <h3>البداية</h3><div class="items">${b.starter.items.map((i) => item(i, { name: false })).join('')}</div>
     <h3>ترتيب الشراء</h3><div class="items order">${(b.purchaseOrder || []).map((i) => `<div class="item ${i.big ? 'big' : ''}" title="${esc(i.name)}"><img src="${esc(i.image)}" alt=""></div>`).join('')}</div>
-    <h3>الأغراض الكاملة ${b.coreBuild ? `<span class="small">(فوز ${pct(b.coreBuild.winRate)} في ${b.coreBuild.games} مباراة)</span>` : ''}</h3>
-    <div class="items">${b.boots ? item(b.boots) : ''}${b.core.map((i) => item(i)).join('')}${b.situational.slice(0, 3).map((i) => item(i)).join('')}</div>
-    <h3>حسب الماتش</h3>
-    ${situ ? `<div class="items">${situ.map((c) => item({ ...c, winRate: null })).join('')}</div><div class="small muted">${situ.map((c) => `${esc(c.name)}: ${esc((c.against || []).join('، '))}`).join(' · ')}</div>` : `<div class="items">${b.situational.slice(3).map((i) => item(i)).join('')}</div>`}
+    <h3>البِلد الثابت${b.runes && b.runes.perks[0] ? ` لرونز ${esc(b.runes.perks[0].name)}` : ''} ${b.coreBuild ? `<span class="small">(فوز ${pct(b.coreBuild.winRate)} في ${b.coreBuild.games} مباراة)</span>` : ''}</h3>
+    <div class="items core-row">${b.core[0] ? item(b.core[0]) : ''}${b.boots ? item(b.boots) : ''}${b.core.slice(1).map((i) => item(i)).join('')}</div>
+    <div class="small muted">بهالترتيب ودايمًا نفسه. اللي يتغير هو السيتويشنال تحت.</div>
+    <h3>السيتويشنال ${situ ? '<span class="small muted">(ضد الأعداء اللي اختاروا)</span>' : '<span class="small muted">(يتحدد في كل قيم حسب الأعداء)</span>'}</h3>
+    ${situ ? situ.map((c) => `<div class="sitrow">${img(c)}<div><b>${esc(c.name)}</b> <span class="ptag ${c.tag.c}">${esc(c.tag.t)}</span><div class="small muted">${esc(c.reason)}</div></div></div>`).join('') : `<div class="items">${b.situational.map((i) => item(i)).join('')}</div>`}
     ${b.personal ? `<h3>أنت على ${esc(b.champion.name)}</h3><div class="small">${b.personal.games} مباراة · فوز ${pct(b.personal.winRate)}</div>` : ''}
     <h3>المصادر</h3><ul class="small muted">${b.sources.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
   </div>`;
@@ -272,7 +300,6 @@ function renderSelect() {
       <div class="threat"><span style="min-width:120px">الدروع الواقية</span><div class="meter"><span style="width:${a.shielding}%"></span></div></div>
       <div class="threat"><span style="min-width:120px">شل الحركة</span><div class="meter"><span style="width:${a.cc}%"></span></div></div>
       <div class="small muted">دبابات: ${a.tanks} ${a.assassins.length ? ' · قتلة: ' + a.assassins.map(esc).join('، ') : ''}</div>` : ''}
-      ${cs.counters && cs.counters.length ? `<h3>جهّز نفسك لهذي الأغراض</h3>${cs.counters.map(counterCard).join('')}` : ''}
     </div>
     ${state.build ? renderBuildCard(state.build) : ''}
   </div>`;

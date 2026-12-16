@@ -28,7 +28,7 @@ class Alerts {
   }
   all() { return this.list; }
 
-  update(engine, g, rec, next, skill) {
+  update(engine, g, rec, next, skill, sh = null) {
     const dd = engine.dd;
     const prev = this.prev;
     const enemies = rec.enemies;
@@ -48,7 +48,10 @@ class Alerts {
     // A counter item that will really matter in this game.
     for (const c of rec.items) {
       if (!c.critical) continue;
-      this.push(`crit:${c.id}`, 'critical', `مهم جدًا: ${c.name}`, `ضد ${c.against.join('، ')}: ${c.reasons[0]}`, c.image);
+      // The core build stays first: before it is done, only the cheap part is bought.
+      const rush = sh && sh.rush && sh.rush.forItem.id === c.id ? sh.rush : null;
+      const when = !sh || sh.coreDone ? '' : rush ? ` · اشترِ ${rush.name} الحين وكمّله بعد البِلد الأساسي` : ' · بعد البِلد الأساسي';
+      this.push(`crit:${c.id}`, 'critical', `مهم جدًا: ${c.name}`, `ضد ${c.against.join('، ')}: ${c.reasons[0]}${when}`, c.image);
     }
 
     // You can afford your next item.

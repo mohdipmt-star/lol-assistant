@@ -310,20 +310,25 @@ function bestBuild(dd, champion, role, { stats = null, personal = null, riotRune
   if (statsUsable) {
     sources.push(`إحصائيات ${stats.games} مباراة من الرانكات العالية (باتش ${stats.patch})`);
     confidence = stats.games >= 150 ? 'high' : stats.games >= 50 ? 'medium' : 'low';
-    const build = pickByStyle(stats.builds, style, (x) => offenseOf(dd, x.ids));
+    // Runes first: the core build is the one played with this rune page.
+    const pages = (stats.runePages || []).map((pg) => validRunes(dd, pg)).filter(Boolean);
+    const page = pickByStyle(pages, style, runeStyleScore);
+    if (page && (style === 'balanced' || runeStyleScore(page) * (style === 'aggressive' ? 1 : -1) >= 0)) runes = { ...page, source: 'stats' };
+    const ksTable = runes && stats.keystones && stats.keystones[runes.perks[0]];
+    const ksBuilds = ksTable && ksTable.builds.filter((x) => x.games >= 5);
+    const build = ksBuilds && ksBuilds.length ? pickByStyle(ksBuilds, style === 'balanced' ? 'balanced' : style, (x) => offenseOf(dd, x.ids)) : pickByStyle(stats.builds, style, (x) => offenseOf(dd, x.ids));
+    if (ksBuilds && ksBuilds.length) sources.push(`البِلد الأساسي من اللاعبين اللي استخدموا نفس الرونز (${dd.runes[runes.perks[0]] ? dd.runes[runes.perks[0]].name : ''})`);
     if (build) {
       core = build.ids.slice();
       coreBuild = { games: build.games, winRate: build.winRate, pickRate: build.games / stats.games };
     } else if (stats.core && stats.core.length) core = stats.core.map((c) => c.id);
-    const items = (stats.items || []).filter((i) => !core.includes(i.id));
+    const ksItems = ksTable && ksTable.items.filter((i) => i.games >= 5);
+    const items = (ksItems && ksItems.length >= 4 ? ksItems : stats.items || []).filter((i) => !core.includes(i.id));
     // Situational items: popular first, then ordered by how well they suit the style.
     situational = style === 'balanced' ? items.slice(0, 6)
       : items.slice(0, 10).sort((x, y) => (style === 'aggressive' ? 1 : -1) * (offenseOf(dd, [y.id]) - offenseOf(dd, [x.id]))).slice(0, 6);
     boots = pickByStyle(stats.bootsList, style, (x) => offenseOf(dd, [x.id])) || stats.boots;
     starter = pickByStyle(stats.starters, style, (x) => offenseOf(dd, x.items)) || stats.starter;
-    const pages = (stats.runePages || []).map((pg) => validRunes(dd, pg)).filter(Boolean);
-    const page = pickByStyle(pages, style, runeStyleScore);
-    if (page && (style === 'balanced' || runeStyleScore(page) * (style === 'aggressive' ? 1 : -1) >= 0)) runes = { ...page, source: 'stats' };
     if (stats.skillOrder) skillOrder = stats.skillOrder;
     spells = pickByStyle(stats.spellsList, style, (x) => (x.ids.includes(14) ? 1 : 0) - (x.ids.some((i) => [12, 21, 3].includes(i)) ? 0.5 : 0)) || stats.spells;
   }

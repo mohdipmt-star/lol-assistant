@@ -197,7 +197,12 @@ class Engine extends EventEmitter {
       this.state.build = this.makeBuild(champion, role, riotRunes);
     }
     // The pre-game counter picks depend on the enemy picks seen so far.
-    if (enemies.length) this.state.champSelect.counters = this.counterFor(champion, role, enemies.map((c) => ({ champion: c, items: [] })), [], 0).items.slice(0, 4);
+    if (enemies.length) {
+      const rec = this.counterFor(champion, role, enemies.map((c) => ({ champion: c, items: [] })), [], 0);
+      this.state.champSelect.counters = rec.items.slice(0, 4);
+      // Situational items after the fixed core, for the enemies picked so far.
+      this.state.champSelect.situational = shop.situational(this.dd, this.planOf(this.state.build), rec, [], 0, rec.enemies, 5);
+    }
     if (locked && this.importedFor !== key) {
       this.importedFor = key;
       await this.autoImport().catch((e) => this.log('import: ' + e.message));
@@ -404,13 +409,14 @@ class Engine extends EventEmitter {
       if (this.state.build && this.state.build.style !== st && this.builds[st]) this.state.build = this.builds[st];
     }
     const rec = this.counterFor(g.me.champion, role, g.enemies, g.me.items, minutes);
-    const next = this.nextTarget(rec, g.me.items);
+    const shopState = this.shopView(g, rec, role, minutes);
+    const next = this.nextTarget(shopState);
     const purchase = next ? counter.nextPurchase(this.dd, next.id, g.me.items, g.gold) : null;
     const levels = { Q: g.abilities.Q.level, W: g.abilities.W.level, E: g.abilities.E.level, R: g.abilities.R.level };
     const order = this.state.build && this.state.build.skillOrder;
     const ns = nextSkill(order, levels, g.level);
     const skill = ns && { ...ns, name: g.abilities[ns.key].name, generic: !!(order && order.generic), levels };
-    this.alerts.update(this, g, rec, next && { ...next, purchase }, skill);
+    this.alerts.update(this, g, rec, next && { ...next, purchase }, skill, shopState);
     this.state.game = {
       skill,
       alerts: this.alerts.recent(),
@@ -428,7 +434,7 @@ class Engine extends EventEmitter {
       boots: rec.boots,
       next: next && { ...next, purchase },
       mostDangerous: rec.mostDangerous && enemyView(this, rec.mostDangerous),
-      ...this.shopView(g, rec, role, minutes),
+      ...shopState,
       enemies: rec.enemies.map((e) => enemyView(this, e)),
     };
     this.recordGame(g, rec);
@@ -443,33 +449,36 @@ class Engine extends EventEmitter {
     const team = myValue + g.allies.reduce((a, p) => a + shop.itemsValue(dd, p.items), 0);
     const enemy = g.enemies.reduce((a, p) => a + shop.itemsValue(dd, p.items), 0);
     const owned = new Set(g.me.items.map((i) => dd.canonicalId(i)));
-    const plan = {
-      core: b ? b.core.map((i) => i.id) : [],
-      boots: b && b.boots ? b.boots.id : null,
-      situational: b ? b.situational.map((i) => i.id) : [],
-    };
+    const plan = this.planOf(b);
+    const core = shop.coreSteps(dd, plan, g.me.items, g.gold);
+    const coreDone = core.every((c) => c.done);
+    const sit = shop.situational(dd, plan, rec, g.me.items, g.gold, rec.enemies);
     return {
       teamGold: { team, enemy, diff: team - enemy },
       enemyCards: shop.enemyCards(dd, me, rec.enemies, myValue, g.level, owned),
-      priority: shop.buyPriority(dd, plan, rec, g.me.items, g.gold, rec.enemies),
+      core, coreDone,
+      situational: sit,
+      rush: shop.rushComponent(dd, me, sit, coreDone, g.me.items),
+      priority: shop.buyPriority(core, sit),
       swaps: shop.swaps(dd, rec, g.me.items, me.weights, minutes),
     };
   }
 
-  /** Next item to aim for: an urgent counter first, otherwise the build plan. */
-  nextTarget(rec, owned) {
-    const have = new Set(owned.map((i) => this.dd.canonicalId(i)));
-    const urgent = rec.items.find((i) => i.score >= 0.6 && !have.has(i.id));
-    if (urgent) return { id: urgent.id, name: urgent.name, image: urgent.image, why: urgent.reasons[0] };
-    const plan = (this.state.build && this.state.build.plan) || [];
-    const legendaryCount = [...have].filter((id) => this.dd.isLegendary(id)).length;
-    for (const id of plan) {
-      if (have.has(id)) continue;
-      if (this.dd.isBoots(id) && [...have].some((h) => this.dd.isBoots(h))) continue;
-      if (legendaryCount >= 6) return null;
-      const it = this.dd.item(id);
-      return { id, name: it.name, image: it.image, why: 'التالي في البناء المقترح' };
-    }
+  planOf(b) {
+    return {
+      core: b ? b.core.map((i) => i.id) : [],
+      boots: b && b.boots ? b.boots.id : null,
+      situational: b ? b.situational.map((i) => i.id) : [],
+      statsBased: !!(b && b.stats && b.stats.games >= 15),
+    };
+  }
+
+  /** Next item to aim for: the core build in its order, then the best situational item. */
+  nextTarget(sh) {
+    const c = sh.core.find((x) => !x.done);
+    if (c) return { id: c.id, name: c.name, image: c.image, why: `${c.slot} من البِلد الأساسي` };
+    const s = sh.situational[0];
+    if (s) return { id: s.id, name: s.name, image: s.image, why: s.reason };
     return null;
   }
 
