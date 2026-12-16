@@ -8,6 +8,12 @@ const champs = require('./champs');
 const { weightsFor, weightsFromItems, blendWeights, fit } = require('./profile');
 
 const STYLES = { aggressive: 'هجومي', balanced: 'افتراضي', defensive: 'دفاعي' };
+const STYLE_INFO = {
+  auto: 'البرنامج يختار الأسلوب حسب فريق العدو وحالة المباراة',
+  balanced: 'الأشهر عند لاعبي الرانكات العالية: الأكثر استخدامًا والأكثر فوزًا',
+  aggressive: 'لما تكون متقدم أو الخصم ضعيف: ضرر أعلى ورونات تبدأ القتال',
+  defensive: 'لما تكون متأخر أو الخصم يقتلك بسرعة: تبي تعيش وتقاتل أطول',
+};
 
 // Starting items per archetype and style.
 const STARTERS = {
@@ -200,9 +206,29 @@ function validRunes(dd, page) {
   return { ...page, perks: perks.slice() };
 }
 
+const SHARD_ROWS = [[5008, 5005, 5007], [5008, 5010, 5001], [5011, 5013, 5001]];
+const SHARD_ICONS = {
+  5008: 'StatModsAdaptiveForceIcon', 5005: 'StatModsAttackSpeedIcon', 5007: 'StatModsCDRScalingIcon',
+  5010: 'StatModsMovementSpeedIcon', 5001: 'StatModsHealthScalingIcon', 5011: 'StatModsHealthPlusIcon', 5013: 'StatModsTenacityIcon',
+};
+const shardIcon = (id) => `https://ddragon.leagueoflegends.com/cdn/img/perk-images/StatMods/${SHARD_ICONS[id]}.png`;
+
+/** Every rune of both trees, with the chosen ones marked, to draw the page like the client does. */
+function runeTree(dd, page) {
+  const styles = Object.values(dd.runeStyles).map((st) => ({ id: st.id, name: st.name, icon: st.icon }));
+  const row = (ids) => ids.map((id) => ({ id, name: dd.runes[id].name, icon: dd.runes[id].icon, on: page.perks.includes(id) }));
+  return {
+    styles,
+    primary: dd.runeStyles[page.primary].slots.map(row),
+    sub: dd.runeStyles[page.sub].slots.slice(1).map(row),
+    shards: SHARD_ROWS.map((r, i) => r.map((id) => ({ id, name: SHARD_NAMES[id], icon: shardIcon(id), on: (page.shards || [])[i] === id }))),
+  };
+}
+
 function describeRunes(dd, page) {
   if (!page) return null;
   return {
+    tree: runeTree(dd, page),
     primary: dd.runeStyles[page.primary] && { id: page.primary, name: dd.runeStyles[page.primary].name, icon: dd.runeStyles[page.primary].icon },
     sub: dd.runeStyles[page.sub] && { id: page.sub, name: dd.runeStyles[page.sub].name, icon: dd.runeStyles[page.sub].icon },
     perks: page.perks.map((p) => dd.runes[p] && { id: p, name: dd.runes[p].name, icon: dd.runes[p].icon }).filter(Boolean),
@@ -356,6 +382,24 @@ function allStyles(dd, champion, role, opts = {}) {
   return out;
 }
 
+/** Order to buy things in, components included: starter, first item, boots, then the rest. */
+function purchaseOrder(dd, build) {
+  const order = [];
+  const push = (id) => { if (id && !order.includes(id)) order.push(id); };
+  const parts = (id) => {
+    const it = dd.items[id];
+    if (!it) return;
+    // Cheapest components first, as you buy them on early backs.
+    for (const c of it.from.slice().sort((a, b) => (dd.items[a] ? dd.items[a].gold : 0) - (dd.items[b] ? dd.items[b].gold : 0))) parts(c);
+    push(id);
+  };
+  const core = build.core.map((i) => i.id);
+  if (core[0]) parts(core[0]);
+  if (build.boots) parts(build.boots.id);
+  for (const id of core.slice(1)) parts(id);
+  return order.map((id) => dd.items[id]).filter(Boolean).map((it) => ({ id: it.id, name: it.name, image: it.image, gold: it.gold, big: it.kind === 'legendary' || (it.kind === 'boots' && it.id !== 1001) }));
+}
+
 /** Plan of items to buy in order, used in game to know what comes next. */
 function purchasePlan(build) {
   const ids = build.core.map((i) => i.id);
@@ -364,4 +408,4 @@ function purchasePlan(build) {
   return ids;
 }
 
-module.exports = { bestBuild, allStyles, purchasePlan, pickItems, RUNES, STYLES, SHARD_NAMES, describeRunes, validRunes, styleWeights, offenseOf };
+module.exports = { STYLE_INFO, purchaseOrder, runeTree, bestBuild, allStyles, purchasePlan, pickItems, RUNES, STYLES, SHARD_NAMES, describeRunes, validRunes, styleWeights, offenseOf };

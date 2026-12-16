@@ -7,10 +7,11 @@ const { Lcu } = require('./lcu');
 const live = require('./liveclient');
 const { RiotApi, PLATFORM_NAMES } = require('./riotapi');
 const { StatsDb, Crawler } = require('./stats');
-const { allStyles, purchasePlan, STYLES } = require('./build');
+const { allStyles, purchasePlan, purchaseOrder, STYLES, STYLE_INFO } = require('./build');
 const { nextSkill } = require('./skills');
 const { Alerts } = require('./alerts');
 const counter = require('./counter');
+const shop = require('./shop');
 const champs = require('./champs');
 const { weightsFor } = require('./profile');
 
@@ -202,22 +203,50 @@ class Engine extends EventEmitter {
   makeBuild(champion, role, riotRunes) {
     const stats = this.db ? this.db.championStats(champion.key, role, this.dd.patch) : null;
     const personal = this.db ? this.db.personalStats(champion.key) : null;
+    if (stats && this.db) {
+      const total = this.db.summary(this.dd.patch).matches;
+      if (total) stats.pickRate = Math.min(1, stats.games / total);
+    }
     const builds = allStyles(this.dd, champion, role, { stats, personal, riotRunes });
     for (const b of Object.values(builds)) {
       b.key = `${champion.key}:${role}`;
       b.roleName = ROLE_NAMES[role] || '';
       b.plan = purchasePlan(b);
+      b.purchaseOrder = purchaseOrder(this.dd, b);
+      b.pickRate = stats && stats.pickRate;
+      b.runeOptions = null;
     }
+    // The keystone of each style, as cards to pick from.
+    const opts = Object.entries(builds).map(([k, b]) => b.runes && { style: k, styleName: STYLES[k], keystone: b.runes.perks[0], source: b.runes.source, winRate: b.runes.winRate });
+    for (const b of Object.values(builds)) b.runeOptions = opts.filter(Boolean);
     this.builds = builds;
-    return builds[this.settings.playstyle] || builds.balanced;
+    return builds[this.resolveStyle()] || builds.balanced;
+  }
+
+  /** 'auto' picks a style from the enemy team, and in game from the gold difference. */
+  resolveStyle() {
+    const chosen = this.settings.playstyle;
+    if (chosen !== 'auto') { this.autoReason = null; return STYLES[chosen] ? chosen : 'balanced'; }
+    const g = this.state.game;
+    if (g && g.active && g.teamGold) {
+      if (g.teamGold.diff <= -2500) { this.autoReason = 'فريقك متأخر بالذهب: دفاعي'; return 'defensive'; }
+      if (g.teamGold.diff >= 2500) { this.autoReason = 'فريقك متقدم بالذهب: هجومي'; return 'aggressive'; }
+    }
+    const a = this.state.champSelect && this.state.champSelect.enemyAnalysis;
+    if (a) {
+      if (a.assassins.length >= 2 || a.cc >= 70) { this.autoReason = 'العدو فيه قتلة أو شل حركة كثير: دفاعي'; return 'defensive'; }
+      if (a.healing >= 55 || a.tanks === 0) { this.autoReason = 'العدو هش أو يعتمد على العلاج: هجومي'; return 'aggressive'; }
+    }
+    this.autoReason = 'ما فيه سبب للتغيير: الأشهر';
+    return 'balanced';
   }
 
   /** Switch between aggressive / balanced / defensive. */
   async setStyle(style) {
-    if (!STYLES[style]) throw new Error('أسلوب غير معروف');
+    if (!STYLES[style] && style !== 'auto') throw new Error('أسلوب غير معروف');
     this.settings.playstyle = style;
     this.saveSettings();
-    if (this.builds) this.state.build = this.builds[style];
+    if (this.builds) this.state.build = this.builds[this.resolveStyle()];
     // Already locked in champion select: put the new runes and items in right away.
     if (this.state.client.phase === 'ChampSelect' && this.state.champSelect && this.state.champSelect.locked) {
       await this.autoImport().catch((e) => this.log('import: ' + e.message));
@@ -281,14 +310,18 @@ class Engine extends EventEmitter {
     };
   }
 
-  counterFor(champion, role, enemies, myItems, minutes) {
+  meFor(champion, role, myItems = []) {
     const arch = champs.archetypeFor(champion, role);
     const b = this.state.build;
     const weights = b && b.champion.key === champion.key ? b.weights : weightsFor(arch);
-    return counter.recommend(this.dd, {
-      champion, archetype: arch, weights, items: myItems, style: this.settings.playstyle,
+    return {
+      champion, archetype: arch, weights, items: myItems, style: this.resolveStyle(),
       damage: champs.adShare(champion) >= 0.5 ? 'physical' : 'magic',
-    }, enemies, { gameMinutes: minutes, evidence: this.evidenceFor(enemies) });
+    };
+  }
+
+  counterFor(champion, role, enemies, myItems, minutes) {
+    return counter.recommend(this.dd, this.meFor(champion, role, myItems), enemies, { gameMinutes: minutes, evidence: this.evidenceFor(enemies) });
   }
 
   async pollGame() {
@@ -311,6 +344,11 @@ class Engine extends EventEmitter {
       this.state.build = this.makeBuild(g.me.champion, role, null);
     }
     const minutes = g.gameTime / 60;
+    // Auto style can change during the game as the gold difference moves.
+    if (this.builds) {
+      const st = this.resolveStyle();
+      if (this.state.build && this.state.build.style !== st && this.builds[st]) this.state.build = this.builds[st];
+    }
     const rec = this.counterFor(g.me.champion, role, g.enemies, g.me.items, minutes);
     const next = this.nextTarget(rec, g.me.items);
     const purchase = next ? counter.nextPurchase(this.dd, next.id, g.me.items, g.gold) : null;
@@ -322,7 +360,8 @@ class Engine extends EventEmitter {
     this.state.game = {
       skill,
       alerts: this.alerts.recent(),
-      style: this.settings.playstyle,
+      style: this.resolveStyle(),
+      autoReason: this.autoReason,
       active: true,
       time: g.gameTime,
       gold: g.gold,
@@ -335,9 +374,32 @@ class Engine extends EventEmitter {
       boots: rec.boots,
       next: next && { ...next, purchase },
       mostDangerous: rec.mostDangerous && enemyView(this, rec.mostDangerous),
+      ...this.shopView(g, rec, role, minutes),
       enemies: rec.enemies.map((e) => enemyView(this, e)),
     };
     this.recordGame(g, rec);
+  }
+
+  /** Shopping list, swaps, team gold and one card per enemy. */
+  shopView(g, rec, role, minutes) {
+    const dd = this.dd;
+    const me = this.meFor(g.me.champion, role, g.me.items);
+    const b = this.state.build;
+    const myValue = shop.itemsValue(dd, g.me.items);
+    const team = myValue + g.allies.reduce((a, p) => a + shop.itemsValue(dd, p.items), 0);
+    const enemy = g.enemies.reduce((a, p) => a + shop.itemsValue(dd, p.items), 0);
+    const owned = new Set(g.me.items.map((i) => dd.canonicalId(i)));
+    const plan = {
+      core: b ? b.core.map((i) => i.id) : [],
+      boots: b && b.boots ? b.boots.id : null,
+      situational: b ? b.situational.map((i) => i.id) : [],
+    };
+    return {
+      teamGold: { team, enemy, diff: team - enemy },
+      enemyCards: shop.enemyCards(dd, me, rec.enemies, myValue, g.level, owned),
+      priority: shop.buyPriority(dd, plan, rec, g.me.items, g.gold, rec.enemies),
+      swaps: shop.swaps(dd, rec, g.me.items, me.weights, minutes),
+    };
   }
 
   /** Next item to aim for: an urgent counter first, otherwise the build plan. */
@@ -480,6 +542,9 @@ class Engine extends EventEmitter {
       }));
     }
     s.styleNames = STYLES;
+    s.styleInfo = STYLE_INFO;
+    s.styleChoice = this.settings.playstyle;
+    s.autoReason = this.autoReason || null;
     return {
       ...s,
       settings: { ...this.settings, apiKey: this.settings.apiKey ? '••••' + this.settings.apiKey.slice(-4) : '' },

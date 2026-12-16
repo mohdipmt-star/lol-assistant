@@ -364,4 +364,4 @@ function nextPurchase(dd, targetId, ownedIds, gold) {
   };
 }
 
-module.exports = { CRITICAL_SCORE, recommend, analyzeEnemies, teamThreats, nextPurchase, RULE_BY_ID };
+module.exports = { RULES, wrongDamage, styleFactor, CRITICAL_SCORE, recommend, analyzeEnemies, teamThreats, nextPurchase, RULE_BY_ID };

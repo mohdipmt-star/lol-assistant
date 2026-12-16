@@ -114,3 +114,88 @@ body.compact .hide-compact { display: none; }
 .alert-row.critical { border-color: var(--bad); }
 .alert-row.warn { border-color: #f0a03c; }
 .alert-row.good { border-color: var(--good); }
+
+/* ---- In-game shop ---- */
+.grid.two { grid-template-columns: minmax(340px, 1fr) minmax(380px, 1.2fr); }
+@media (max-width: 860px) { .grid.two { grid-template-columns: 1fr; } }
+.gold { color: var(--gold); }
+.prio { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-radius: 8px; background: var(--panel2); margin-bottom: 6px; border: 1px solid transparent; }
+.prio.crit { border-color: #6b2a2c; background: linear-gradient(180deg, #2a1214, var(--panel2)); }
+.prio.core { border-color: #5a4a22; }
+.prio .num { min-width: 22px; height: 22px; border-radius: 50%; background: var(--line); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.prio .pimg { width: 40px; height: 40px; border-radius: 6px; }
+.pbody { flex: 1; min-width: 0; }
+.ptag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--line); color: var(--muted); margin-inline-start: 4px; }
+.ptag.crit { background: #4a1416; color: #ff8a8c; }
+.ptag.core { background: #2a2412; color: var(--gold); }
+.ptag.boots { background: #13283a; color: #8cc6ff; }
+.ptag.mid { background: #2a2412; color: #e8c879; }
+.pgold { font-size: 12px; text-align: center; min-width: 84px; }
+.vs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.vschip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; background: var(--bg); border-radius: 99px; padding: 1px 8px 1px 2px; }
+.vschip img { width: 18px; height: 18px; border-radius: 50%; }
+.swap { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; background: var(--panel2); border-radius: 8px; margin-bottom: 6px; }
+.swap img { width: 30px; height: 30px; border-radius: 6px; }
+.teamgold { padding: 6px 10px; border-radius: 8px; font-size: 12px; margin-bottom: 8px; }
+.teamgold.ahead { background: #10281d; color: var(--good); }
+.teamgold.behind { background: #2a1316; color: #ff9a9c; }
+.ecard { display: grid; grid-template-columns: 48px 1fr auto auto; gap: 8px; align-items: center; padding: 8px; background: var(--panel2); border-radius: 8px; margin-bottom: 6px; }
+.ecard .champ.big { width: 48px; height: 48px; border-radius: 8px; }
+.ebody { min-width: 0; }
+.ebody .row { gap: 6px; }
+.tags { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0; }
+.etag { font-size: 10px; padding: 0 5px; border-radius: 5px; background: var(--line); color: var(--muted); }
+.etag.ap { background: #141c33; color: #a9bcff; }
+.etag.ad { background: #2e1d10; color: #f3b07c; }
+.etag.heal { background: #10281d; color: #7fe0b0; }
+.etag.crit { background: #3a1414; color: #ff9a9c; }
+.etag.tank { background: #262626; color: #cfcfcf; }
+.eitems { display: flex; gap: 2px; flex-wrap: wrap; }
+.eitems img { width: 22px; height: 22px; border-radius: 4px; }
+.estat { font-size: 11px; text-align: center; max-width: 110px; }
+.ediff { font-weight: 700; font-size: 13px; }
+.ecounters { display: flex; gap: 4px; border-inline-start: 1px solid var(--line); padding-inline-start: 8px; }
+.ec { width: 46px; text-align: center; }
+.ec img { width: 36px; height: 36px; border-radius: 6px; border: 1px solid #5a4a22; }
+.ec .n { font-size: 9px; color: var(--muted); line-height: 1.15; }
+.good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--gold); }
+
+/* ---- Champ select build ---- */
+.row.wrap { flex-wrap: wrap; }
+.stabs { display: flex; gap: 4px; background: var(--bg); padding: 3px; border-radius: 10px; }
+.stab { background: none; border: 0; color: var(--muted); font: inherit; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.stab.on { background: var(--panel2); color: var(--gold); box-shadow: inset 0 0 0 1px #5a4a22; }
+.sbadge { font-size: 12px; background: #10281d; color: var(--good); padding: 3px 10px; border-radius: 99px; }
+.sec { display: flex; align-items: center; gap: 10px; margin: 16px 0 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.sec h3 { margin: 0; flex: 1; }
+.btn.sm { padding: 4px 10px; font-size: 12px; }
+.switch { position: relative; width: 36px; height: 20px; display: inline-block; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch span { position: absolute; inset: 0; background: var(--line); border-radius: 99px; cursor: pointer; transition: .2s; }
+.switch span::before { content: ""; position: absolute; width: 14px; height: 14px; top: 3px; right: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+.switch input:checked + span { background: var(--good); }
+.switch input:checked + span::before { right: 19px; }
+.kcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px; margin-bottom: 10px; }
+.kcard { display: flex; gap: 8px; align-items: center; text-align: start; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px; font: inherit; cursor: pointer; }
+.kcard img { width: 38px; height: 38px; }
+.kcard.on { border-color: var(--gold); background: #2a2412; }
+.rtree { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: var(--bg); border-radius: 10px; padding: 10px; margin-bottom: 6px; }
+.rcol { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.rstyles, .rrow { display: flex; gap: 8px; justify-content: center; }
+.rstyles img { width: 22px; height: 22px; opacity: .3; }
+.rstyles img.on { opacity: 1; filter: drop-shadow(0 0 4px var(--gold)); }
+.rrow img { width: 30px; height: 30px; border-radius: 50%; opacity: .28; filter: grayscale(1); }
+.rrow.keys img { width: 42px; height: 42px; }
+.rrow img.on { opacity: 1; filter: none; box-shadow: 0 0 0 2px var(--gold); }
+.shards { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.shards img { width: 20px; height: 20px; }
+.items.order { gap: 3px; }
+.items.order .item { width: 32px; }
+.items.order .item img { width: 32px; height: 32px; }
+.items.order .item.big img { border-color: var(--gold); }
+.etag.phys { background: #2e1d10; color: #f3b07c; }
+.etag.magic { background: #141c33; color: #a9bcff; }
+.etag.warn { background: #2a2412; color: #e8c879; }
+.etag.bad { background: #3a1414; color: #ff9a9c; }
+.ptag.imp { background: #2a2412; color: #e8c879; }
+.estat .mid { color: var(--gold); }

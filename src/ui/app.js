@@ -53,6 +53,10 @@ function renderStatus() {
   document.body.classList.toggle('compact', !!state.settings.compact);
 }
 
+const k = (n) => (Math.abs(n) >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+const signK = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + k(Math.abs(n));
+const img = (i, cls = '') => (i ? `<img class="${cls}" src="${esc(i.image)}" title="${esc(i.name)}" alt="">` : '');
+
 function renderGame() {
   const g = state.game;
   const el = $('#tab-game');
@@ -65,51 +69,54 @@ function renderGame() {
     if (b) b.onclick = () => setTab('history', true);
     return;
   }
-  const n = g.next;
-  const p = n && n.purchase;
-  let nextHtml = '<div class="muted">بناؤك مكتمل 👌</div>';
-  if (n) {
-    let buy = '';
-    if (p && p.complete) buy = `<div class="good">معك ذهب كافي: اشترِه الحين (${p.cost})</div>`;
-    else if (p && p.buyNow) buy = `<div class="row">اشترِ الحين: ${item(p.buyNow, { wr: false })} <span class="small muted">باقي ${p.remaining} ذهب للغرض الكامل</span></div>`;
-    else if (p) buy = `<div class="muted small">تحتاج ${p.remaining} ذهب إضافي</div>`;
-    nextHtml = `<div class="row">${item(n, { wr: false })}<div><div class="title"><b>${esc(n.name)}</b></div><div class="small muted">${esc(n.why || '')}</div></div></div>${buy}`;
-  }
-  const counters = g.counters.length ? g.counters.map((c) => counterCard(c)).join('') : '<div class="muted">ما فيه تهديد يحتاج غرض مضاد حاليًا، كمل البناء المقترح.</div>';
   const sk = g.skill;
-  const skillHtml = sk ? `<div class="card next"><h2>رقّ المهارة الحين</h2><div class="row"><span class="skill big-skill">${esc(sk.key)}</span><div><b>${esc(sk.name)}</b><div class="small muted">${sk.pointsLeft > 1 ? `عندك ${sk.pointsLeft} نقاط` : 'عندك نقطة مهارة'}${sk.generic ? ' · ترتيب عام' : ''}</div></div></div></div>` : '';
+  const skillHtml = sk ? `<div class="card next"><h2>رقّ المهارة الحين</h2><div class="row"><span class="skill big-skill">${esc(sk.key)}</span><div><b dir="auto">${esc(sk.name)}</b><div class="small muted">${sk.pointsLeft > 1 ? `عندك ${sk.pointsLeft} نقاط` : 'عندك نقطة مهارة'}${sk.generic ? ' · ترتيب عام' : ''}</div></div></div></div>` : '';
   const alertsHtml = (g.alerts && g.alerts.length) ? `<div class="card"><h2>تنبيهات</h2>${g.alerts.map((a) => `<div class="alert-row ${a.level}">${a.image ? `<img src="${esc(a.image)}" alt="">` : ''}<div><b>${esc(a.text)}</b><div class="small muted">${esc(a.sub)}</div></div></div>`).join('')}</div>` : '';
-  const boots = g.boots ? `<div class="counter"><img src="${esc(g.boots.image)}" alt=""><div><div class="title">${esc(g.boots.name)} <span class="badge">حذاء</span></div><ul><li>${esc(g.boots.reason)}</li></ul></div></div>` : '';
-  const md = g.mostDangerous;
+
+  // Buy by priority
+  const pr = (g.priority || []).map((p, i) => `
+    <div class="prio ${p.tag.c}">
+      <span class="num">${i + 1}</span>${img(p, 'pimg')}
+      <div class="pbody">
+        <div class="ptitle"><b>${esc(p.name)}</b> <span class="ptag ${p.tag.c}">${esc(p.tag.t)}</span></div>
+        <div class="small muted">${esc(p.reason)}</div>
+        ${p.against && p.against.length ? `<div class="vs">${p.against.map((a) => `<span class="vschip">${img(a)}<b>${esc(a.name)}</b> <span class="muted">${esc(a.kda)}</span></span>`).join('')}</div>` : ''}
+      </div>
+      <div class="pgold ${p.affordable ? 'good' : 'muted'}">${p.affordable ? 'معك ذهب يكفي' : `ينقصك ${p.missing}`}${!p.affordable && p.buyNow ? `<div class="small">اشترِ الحين: ${esc(p.buyNow.name)}</div>` : ''}</div>
+    </div>`).join('') || '<div class="muted">بناؤك مكتمل 👌</div>';
+  const sw = (g.swaps || []).length
+    ? g.swaps.map((s) => `<div class="swap">${img(s.sell)}<span class="bad">بيع ${esc(s.sell.name)}</span>${s.buy ? `<span class="arrow">←</span>${img(s.buy)}<span class="good">اشترِ ${esc(s.buy.name)}</span>` : ''}<div class="small muted" style="flex-basis:100%">${esc(s.reason)}</div></div>`).join('')
+    : '<div class="good">أغراضك كلها في مكانها، لا تبيع شي</div>';
+
+  // Enemies and the answer to each
+  const tg = g.teamGold || { team: 0, enemy: 0, diff: 0 };
+  const cards = (g.enemyCards || []).map((e) => `
+    <div class="ecard">
+      <img class="champ big" src="${esc(e.champion.image)}" alt="">
+      <div class="ebody">
+        <div class="row"><b>${esc(e.champion.name)}</b><span class="muted small">${e.level} · ${esc(e.kda)}</span></div>
+        <div class="tags">${e.tags.map((t) => `<span class="etag ${t.c}">${esc(t.t)}</span>`).join('')}</div>
+        <div class="eitems">${e.items.map((i) => img(i)).join('')}</div>
+      </div>
+      <div class="estat"><div class="${e.status.c}">${esc(e.status.t)}</div><div class="ediff ${e.diff >= 0 ? 'good' : 'bad'}">${signK(e.diff)}</div></div>
+      <div class="ecounters">${e.counters.map((c) => `<div class="ec">${img(c)}<div class="n">${esc(c.name)}</div></div>`).join('') || '<span class="muted small">-</span>'}</div>
+    </div>`).join('');
+
   el.innerHTML = `
   ${skillHtml || alertsHtml ? `<div class="grid" style="margin-bottom:12px">${skillHtml}${alertsHtml}</div>` : ''}
-  <div class="grid">
-    <div class="card next">
-      <h2>اشترِ بعدها</h2>
-      <div class="row" style="justify-content:space-between"><span class="muted">ذهبك</span><span class="big-num">${g.gold}</span></div>
-      ${nextHtml}
-    </div>
-    <div class="card ${md && md.threat > 60 ? 'danger' : ''}">
-      <h2>أخطر عدو</h2>
-      ${md ? `<div class="row"><img class="champ big" src="${esc(md.champion.image)}" alt=""><div><b>${esc(md.champion.name)}</b> <span class="small muted">${esc(md.archetype)}</span><div class="kda">${md.kills}/${md.deaths}/${md.assists} · خطورة ${md.threat}%</div></div></div>` : ''}
-      <h3>نوع ضرر الأعداء</h3>
-      <div class="bar"><div class="p" style="width:${g.damageSplit.physical}%"></div><div class="m" style="width:${g.damageSplit.magic}%"></div></div>
-      <div class="legend"><span>فيزيائي ${g.damageSplit.physical}%</span><span>سحري ${g.damageSplit.magic}%</span></div>
-    </div>
-  </div>
-  <div class="grid" style="margin-top:12px">
+  <div class="grid two">
     <div class="card">
-      <h2>الأغراض المضادة</h2>
-      ${boots}${counters}
+      <div class="row" style="justify-content:space-between"><h2>اشترِ بالأولوية</h2><span class="muted small">ذهبك <b class="gold">${g.gold}</b></span></div>
+      ${pr}
+      <h3>بدّل</h3>${sw}
     </div>
     <div class="card hide-compact">
-      <h2>التهديدات</h2>
-      ${g.threats.map((t) => `<div class="threat"><span style="min-width:150px">${esc(t.label)}</span><div class="meter"><span style="width:${t.level}%"></span></div><span class="small muted">${esc(t.champions.join('، '))}</span></div>`).join('') || '<div class="muted">لا شيء خطير</div>'}
-      <h3>الأعداء</h3>
-      ${g.enemies.map((e) => `<div class="enemy"><img class="champ" src="${esc(e.champion.image)}" alt=""><div style="min-width:90px"><b class="small">${esc(e.champion.name)}</b><div class="kda">${e.kills}/${e.deaths}/${e.assists}</div></div><div class="items">${e.items.filter((i) => i.kind !== 'trinket').map((i) => item(i, { name: false, wr: false })).join('')}</div></div>`).join('')}
+      <h2>الأعداء والمضاد لكل واحد</h2>
+      <div class="teamgold ${tg.diff >= 0 ? 'ahead' : 'behind'}">قيمة أغراض فريقك ${k(tg.team)} · العدو ${k(tg.enemy)} (${signK(tg.diff)})</div>
+      ${cards}
     </div>
   </div>
-  <div class="muted small" style="margin-top:10px">⏱ ${mmss(g.time)} · المعلومات من واجهة Riot الرسمية للمباراة (نفس اللي في لوحة النتائج).</div>`;
+  <div class="muted small" style="margin-top:10px">⏱ ${mmss(g.time)} · ${esc(state.styleNames[g.style] || '')}${g.autoReason ? ' (تلقائي: ' + esc(g.autoReason) + ')' : ''} · المعلومات من واجهة Riot الرسمية للمباراة.</div>`;
 }
 
 function counterCard(c) {
@@ -122,53 +129,82 @@ function counterCard(c) {
     </div>`;
 }
 
+function runeTreeHtml(r) {
+  if (!r || !r.tree) return '';
+  const t = r.tree;
+  const styleRow = (active) => `<div class="rstyles">${t.styles.map((s) => `<img class="${s.id === active ? 'on' : ''}" src="${esc(s.icon)}" title="${esc(s.name)}" alt="">`).join('')}</div>`;
+  const rows = (slots, key) => slots.map((row, i) => `<div class="rrow ${key && i === 0 ? 'keys' : ''}">${row.map((x) => `<img class="${x.on ? 'on' : ''}" src="${esc(x.icon)}" title="${esc(x.name)}" alt="">`).join('')}</div>`).join('');
+  return `<div class="rtree">
+    <div class="rcol">${styleRow(r.primary.id)}${rows(t.primary, true)}</div>
+    <div class="rcol">${styleRow(r.sub.id)}${rows(t.sub, false)}
+      <div class="shards">${t.shards.map((row) => `<div class="rrow">${row.map((x) => `<img class="${x.on ? 'on' : ''}" src="${esc(x.icon)}" title="${esc(x.name)}" alt="">`).join('')}</div>`).join('')}</div>
+    </div>
+  </div>
+  <div class="small muted">${esc(r.primary.name)} + ${esc(r.sub.name)}: ${r.perks.map((p) => esc(p.name)).join('، ')} · ${r.shards.map((s) => esc(s.name)).join('، ')}</div>`;
+}
+
+const SRC = { stats: 'إحصائيات الرانكات العالية', riot: 'توصية Riot', rules: 'محسوب' };
+
 function renderBuildCard(b) {
   if (!b) return '';
-  const conf = { high: 'ثقة عالية', medium: 'ثقة متوسطة', low: 'عينة صغيرة', rules: 'تقريبي (بدون إحصائيات)' }[b.confidence];
-  const runes = b.runes ? `
-    <div class="runes"><span class="key">${b.runes.perks[0] ? `<img src="${esc(b.runes.perks[0].icon)}" title="${esc(b.runes.perks[0].name)}" alt="">` : ''}</span>
-      ${b.runes.perks.slice(1).map((r) => `<img src="${esc(r.icon)}" title="${esc(r.name)}" alt="">`).join('')}
-    </div>
-    <div class="small muted">${esc(b.runes.primary && b.runes.primary.name)} + ${esc(b.runes.sub && b.runes.sub.name)}: ${b.runes.perks.map((r) => esc(r.name)).join('، ')}</div>
-    <div class="small muted">الإحصاءات: ${b.runes.shards.map((s) => esc(s.name)).join('، ')}${b.runes.winRate ? ` · فوز ${pct(b.runes.winRate)}` : ''}${b.runes.source === 'riot' ? ' · من توصيات Riot' : ''}</div>` : '';
-  const skills = b.skillOrder ? `<h3>ترتيب المهارات</h3><div>${b.skillOrder.max.split('>').map((s) => `<span class="skill">${s}</span>`).join('<span class="muted">›</span> ')}
-     ${b.skillOrder.first ? `<span class="small muted"> · أول 3: ${b.skillOrder.first.join(' ')}</span>` : ''}
-     ${b.skillOrder.generic ? '<div class="small muted">ترتيب عام: يصير دقيق للبطل لما تتجمع إحصائيات (يحتاج مفتاح Riot)</div>' : ''}</div>` : '';
-  const styles = state.styleNames || {};
-  const switcher = `<div class="styles">${Object.entries(styles).map(([k, v]) => `<button class="style ${k} ${b.style === k ? 'on' : ''}" data-style="${k}">${{ aggressive: '⚔', balanced: '⚖', defensive: '🛡' }[k]} ${esc(v)}</button>`).join('')}</div>`;
+  const choice = state.styleChoice || b.style;
+  const tabs = [['auto', 'تلقائي'], ['balanced', 'افتراضي · الأشهر'], ['aggressive', 'هجومي'], ['defensive', 'دفاعي']];
+  const info = (state.styleInfo || {})[choice] || '';
+  const conf = { high: 'ثقة عالية', medium: 'ثقة متوسطة', low: 'عينة صغيرة', rules: 'تقريبي' }[b.confidence];
+  const badge = b.stats ? `فوز ${pct(b.stats.winRate)}${b.pickRate ? ` · اختيار ${(b.pickRate * 100).toFixed(1)}%` : ''} · ${b.stats.games.toLocaleString('en')} مباراة` : conf;
+  const opts = (b.runeOptions || []).map((o) => {
+    const ks = state.styles && state.styles[o.style] && state.styles[o.style].runes.perks[0];
+    return ks ? `<button class="kcard ${b.style === o.style ? 'on' : ''}" data-style="${o.style}"><img src="${esc(ks.icon)}" alt=""><div><b>${esc(ks.name)}</b><div class="small muted">${esc(o.styleName)} · ${esc(SRC[o.source] || '')}${o.winRate ? ' · فوز ' + pct(o.winRate) : ''}</div></div></button>` : '';
+  }).join('');
+  const sw = (id, on) => `<label class="switch"><input type="checkbox" data-setting="${id}" ${on ? 'checked' : ''}><span></span></label>`;
+  const s = state.settings;
+  const situ = state.champSelect && state.champSelect.counters && state.champSelect.counters.length ? state.champSelect.counters : null;
   return `
   <div class="card">
-    ${switcher}
+    <div class="row wrap" style="justify-content:space-between">
+      <div class="stabs">${tabs.map(([kk, v]) => `<button class="stab ${choice === kk ? 'on' : ''}" data-style="${kk}">${v}</button>`).join('')}</div>
+      <span class="sbadge">${esc(badge)}</span>
+    </div>
+    <div class="small muted" style="margin:6px 0 12px">${esc(info)}${choice === 'auto' && state.autoReason ? ` · <b class="gold">${esc(state.autoReason)}</b>` : ''}</div>
     <div class="row wrap"><img class="champ big" src="${esc(b.champion.image)}" alt="">
       <div><h2 style="margin:0">${esc(b.champion.name)} ${b.roleName ? `<span class="small muted">${esc(b.roleName)}</span>` : ''}</h2>
-      <div class="small muted">${esc(b.archetypeLabel)} · ${esc(conf)}${b.stats ? ` · ${b.stats.games} مباراة · فوز ${pct(b.stats.winRate)}` : ''}</div></div>
+      <div class="small muted">${esc(b.archetypeLabel)} · ${esc(b.styleName)} · باتش ${esc(state.patch || '')}</div></div>
     </div>
-    <h3>البداية</h3><div class="items">${b.starter.items.map((i) => item(i)).join('')}</div>
-    <h3>البناء الأساسي بالترتيب ${b.coreBuild ? `<span class="small">(فوز ${pct(b.coreBuild.winRate)} في ${b.coreBuild.games} مباراة)</span>` : ''}</h3>
-    <div class="items">${b.boots ? item(b.boots) + '<span class="arrow">+</span>' : ''}${b.core.map((i) => item(i)).join('<span class="arrow">←</span>')}</div>
-    <h3>أغراض حسب الحاجة</h3><div class="items">${b.situational.map((i) => item(i)).join('')}</div>
-    <h3>الرونات</h3>${runes}
-    ${skills}
-    <h3>التعويذات</h3><div class="items">${b.spells.list.map((s) => item(s, { wr: false })).join('')}</div>
-    ${b.personal ? `<h3>أنت على ${esc(b.champion.name)}</h3><div class="small">${b.personal.games} مباراة · فوز ${pct(b.personal.winRate)}</div><div class="items">${b.personal.core.map((i) => item(i)).join('')}</div>` : ''}
-    <h3>المصادر</h3><ul class="small muted">${b.sources.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
-    <div class="row wrap" style="margin-top:10px">
-      <button class="btn" data-act="importRunes" ${state.client.connected ? '' : 'disabled'}>استورد الرونات</button>
-      <button class="btn ghost" data-act="importItemSet" ${state.client.connected ? '' : 'disabled'}>أضف البِلد للمتجر</button>
-      <button class="btn ghost" data-act="setSpells" ${state.client.phase === 'ChampSelect' ? '' : 'disabled'}>حط التعويذات</button>
-    </div>
+
+    <div class="sec"><h3>الرونز</h3>${sw('autoRunes', s.autoRunes)}<button class="btn ghost sm" data-act="importRunes" ${state.client.connected ? '' : 'disabled'}>طبّق في العميل</button></div>
+    <div class="kcards">${opts}</div>
+    ${runeTreeHtml(b.runes)}
+
+    <div class="sec"><h3>السبلز</h3>${sw('autoSpells', s.autoSpells)}<button class="btn ghost sm" data-act="setSpells" ${state.client.phase === 'ChampSelect' ? '' : 'disabled'}>طبّق في العميل</button></div>
+    <div class="items">${b.spells.list.map((x) => item(x, { wr: false })).join('')}</div>
+    ${b.skillOrder ? `<div class="sec"><h3>ترتيب المهارات</h3></div><div>${b.skillOrder.max.split('>').map((x) => `<span class="skill">${x}</span>`).join('<span class="muted">›</span> ')}${b.skillOrder.first ? `<span class="small muted"> · أول 3: ${b.skillOrder.first.join(' ')}</span>` : ''}${b.skillOrder.generic ? '<div class="small muted">ترتيب عام: يصير دقيق للبطل لما تتجمع إحصائيات (يحتاج مفتاح Riot)</div>' : ''}</div>` : ''}
+
+    <div class="sec"><h3>البِلد في متجر اللعبة</h3>${sw('autoItemSet', s.autoItemSet)}<button class="btn ghost sm" data-act="importItemSet" ${state.client.connected ? '' : 'disabled'}>طبّق في العميل</button></div>
+    <h3>البداية</h3><div class="items">${b.starter.items.map((i) => item(i, { name: false })).join('')}</div>
+    <h3>ترتيب الشراء</h3><div class="items order">${(b.purchaseOrder || []).map((i) => `<div class="item ${i.big ? 'big' : ''}" title="${esc(i.name)}"><img src="${esc(i.image)}" alt=""></div>`).join('')}</div>
+    <h3>الأغراض الكاملة ${b.coreBuild ? `<span class="small">(فوز ${pct(b.coreBuild.winRate)} في ${b.coreBuild.games} مباراة)</span>` : ''}</h3>
+    <div class="items">${b.boots ? item(b.boots) : ''}${b.core.map((i) => item(i)).join('')}${b.situational.slice(0, 3).map((i) => item(i)).join('')}</div>
+    <h3>حسب الماتش</h3>
+    ${situ ? `<div class="items">${situ.map((c) => item({ ...c, winRate: null })).join('')}</div><div class="small muted">${situ.map((c) => `${esc(c.name)}: ${esc((c.against || []).join('، '))}`).join(' · ')}</div>` : `<div class="items">${b.situational.slice(3).map((i) => item(i)).join('')}</div>`}
+    ${b.personal ? `<h3>أنت على ${esc(b.champion.name)}</h3><div class="small">${b.personal.games} مباراة · فوز ${pct(b.personal.winRate)}</div>` : ''}
+    <h3>المصادر</h3><ul class="small muted">${b.sources.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
   </div>`;
 }
 
 function bindActions(root) {
   root.querySelectorAll('[data-style]').forEach((b) => {
     b.onclick = async () => {
-      // Switch instantly from the builds already computed, then tell the program.
-      if (state.styles && state.styles[b.dataset.style]) { state.build = state.styles[b.dataset.style]; state.settings.playstyle = b.dataset.style; render(); }
-      const r = await lol.setStyle(b.dataset.style);
+      const st = b.dataset.style;
+      if (st !== 'auto' && state.styles && state.styles[st]) state.build = state.styles[st];
+      state.styleChoice = st;
+      render();
+      const r = await lol.setStyle(st);
       if (!r.ok) toast(r.error);
-      else if (state.client.phase === 'ChampSelect') toast('انحطت رونات وبِلد الأسلوب الجديد ✔');
+      else if (state.client.phase === 'ChampSelect') toast('انحطت رونات وبِلد الأسلوب ✔');
     };
+  });
+  root.querySelectorAll('[data-setting]').forEach((c) => {
+    c.onchange = () => lol.updateSettings({ [c.dataset.setting]: c.checked });
   });
   root.querySelectorAll('[data-act]').forEach((b) => {
     b.onclick = async () => {
