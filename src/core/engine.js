@@ -30,6 +30,7 @@ const DEFAULT_SETTINGS = {
   compact: false,
   clickThrough: false,
   playstyle: 'balanced',
+  statsAram: true,
   overlay: true,
   overlaySkill: true,
   overlayAlerts: true,
@@ -45,7 +46,7 @@ const CLIENT_REGIONS = {
   SG2: 'sg2', TW2: 'tw2', VN2: 'vn2', PH2: 'ph2', TH2: 'th2',
 };
 
-const ROLE_NAMES = { TOP: 'توب', JUNGLE: 'جنقل', MIDDLE: 'ميد', BOTTOM: 'بوت', UTILITY: 'سبورت' };
+const ROLE_NAMES = { TOP: 'توب', JUNGLE: 'جنقل', MIDDLE: 'ميد', BOTTOM: 'بوت', UTILITY: 'سبورت', ARAM: 'ARAM' };
 
 class Engine extends EventEmitter {
   constructor(store) {
@@ -60,13 +61,25 @@ class Engine extends EventEmitter {
     this.state = {
       status: 'starting', error: null, patch: null,
       client: { connected: false, phase: 'None', summoner: null },
-      champSelect: null, build: null, game: null, lastGame: null,
+      champSelect: null, build: null, game: null, lastGame: null, mode: 'sr',
       crawler: null, stats: null,
     };
     this.importedFor = null;
     this.gameRecord = null;
     this.alerts = new Alerts();
     this.lastLive = 0;
+    this.mode = 'sr';
+  }
+
+  /** Switch the shop and statistics between Summoner's Rift and ARAM. */
+  setMode(mode) {
+    mode = mode === 'aram' ? 'aram' : 'sr';
+    if (this.mode === mode) return false;
+    this.mode = mode;
+    this.dd.setMode(mode);
+    this.state.mode = mode;
+    this.log('mode ' + mode);
+    return true;
   }
 
   log(msg) {
@@ -148,6 +161,9 @@ class Engine extends EventEmitter {
     const prev = this.state.client.phase;
     this.state.client.phase = phase;
     if (phase === 'ReadyCheck' && this.settings.autoAccept) await this.lcu.acceptReadyCheck().catch(() => {});
+    if (['Lobby', 'Matchmaking', 'ReadyCheck', 'ChampSelect', 'InProgress', 'GameStart'].includes(phase) && phase !== prev) {
+      this.setMode(await this.lcu.gameMode().catch(() => this.mode));
+    }
     if (phase === 'ChampSelect') await this.handleChampSelect();
     else if (prev === 'ChampSelect') this.state.champSelect = null;
     if (phase === 'EndOfGame' && this.gameRecord) await this.finishGame();
@@ -159,7 +175,8 @@ class Engine extends EventEmitter {
     const meCell = (s.myTeam || []).find((p) => p.cellId === s.localPlayerCellId);
     if (!meCell) return;
     const champKey = meCell.championId || meCell.championPickIntent;
-    const role = (meCell.assignedPosition || '').toUpperCase() || null;
+    const aram = this.mode === 'aram';
+    const role = aram ? 'ARAM' : (meCell.assignedPosition || '').toUpperCase() || null;
     const enemies = (s.theirTeam || []).map((p) => p.championId).filter(Boolean).map((k) => this.dd.champion(k)).filter(Boolean);
     const allies = (s.myTeam || []).filter((p) => p !== meCell).map((p) => p.championId || p.championPickIntent).filter(Boolean).map((k) => this.dd.champion(k)).filter(Boolean);
     const locked = !!meCell.championId;
@@ -168,6 +185,8 @@ class Engine extends EventEmitter {
       allies: allies.map(champView),
       enemies: enemies.map(champView),
       enemyAnalysis: enemies.length ? this.compAnalysis(enemies) : null,
+      mode: this.mode,
+      bench: aram ? this.benchView(s, champKey, allies) : null,
     };
     if (!champKey) return;
     const champion = this.dd.champion(champKey);
@@ -183,6 +202,38 @@ class Engine extends EventEmitter {
       this.importedFor = key;
       await this.autoImport().catch((e) => this.log('import: ' + e.message));
     }
+  }
+
+  /** ARAM: the champions on the bench (and yours), best first, so you know what to swap to. */
+  benchView(s, myKey, allies) {
+    const keys = (s.benchChampions || []).map((b) => b.championId).filter(Boolean);
+    if (myKey) keys.unshift(myKey);
+    const total = this.db ? this.db.summary(this.dd.patch).aramMatches : 0;
+    const rows = [...new Set(keys)].map((k) => {
+      const c = this.dd.champion(k);
+      if (!c) return null;
+      const st = this.db ? this.db.championStats(c.key, 'ARAM', this.dd.patch) : null;
+      const wr = st && st.games >= 15 ? st.winRate : null;
+      // No statistics yet: judge from what the team lacks.
+      const arch = champs.archetypeFor(c, 'ARAM');
+      const fit = this.teamNeed(allies, arch);
+      return { ...champView(c), mine: c.key === Number(myKey), winRate: wr, games: st ? st.games : 0, pickRate: st && total ? st.games / total : null, archetype: champs.ARCHETYPES[arch].label, need: fit.text, score: (wr !== null ? wr : 0.5) + fit.bonus };
+    }).filter(Boolean);
+    rows.sort((a, b) => b.score - a.score);
+    if (rows.length) rows[0].best = true;
+    return rows;
+  }
+
+  teamNeed(allies, arch) {
+    const archs = allies.map((c) => champs.archetypeFor(c, 'ARAM'));
+    const has = (...a) => archs.some((x) => a.includes(x));
+    const ad = allies.filter((c) => champs.adShare(c) >= 0.5).length;
+    if (arch === 'tank' && !has('tank')) return { bonus: 0.04, text: 'فريقك ما فيه دبابة' };
+    if (['enchanter', 'apsupport'].includes(arch) && !has('enchanter', 'apsupport')) return { bonus: 0.02, text: 'فريقك ما فيه داعم' };
+    if (['mage', 'battlemage', 'apassassin'].includes(arch) && ad >= 3) return { bonus: 0.03, text: 'فريقك ضرره فيزيائي: يحتاج ضرر سحري' };
+    if (['marksman', 'fighter', 'adassassin', 'onhit'].includes(arch) && allies.length - ad >= 3) return { bonus: 0.03, text: 'فريقك ضرره سحري: يحتاج ضرر فيزيائي' };
+    if (arch === 'mage' && !has('mage')) return { bonus: 0.01, text: 'ضرر من بعيد مفيد في ARAM' };
+    return { bonus: 0, text: '' };
   }
 
   compAnalysis(enemies) {
@@ -202,14 +253,16 @@ class Engine extends EventEmitter {
   /** Builds for all three styles; the chosen style is the active build. */
   makeBuild(champion, role, riotRunes) {
     const stats = this.db ? this.db.championStats(champion.key, role, this.dd.patch) : null;
-    const personal = this.db ? this.db.personalStats(champion.key) : null;
+    const personal = this.db ? this.db.personalStats(champion.key, this.mode) : null;
     if (stats && this.db) {
-      const total = this.db.summary(this.dd.patch).matches;
+      const sum = this.db.summary(this.dd.patch);
+      const total = role === 'ARAM' ? sum.aramMatches : sum.matches;
       if (total) stats.pickRate = Math.min(1, stats.games / total);
     }
     const builds = allStyles(this.dd, champion, role, { stats, personal, riotRunes });
     for (const b of Object.values(builds)) {
       b.key = `${champion.key}:${role}`;
+      b.mode = this.mode;
       b.roleName = ROLE_NAMES[role] || '';
       b.plan = purchasePlan(b);
       b.purchaseOrder = purchaseOrder(this.dd, b);
@@ -280,7 +333,7 @@ class Engine extends EventEmitter {
       { type: 'البناء الأساسي بالترتيب', items: [b.boots && b.boots.id, ...b.core.map((i) => i.id)].filter(Boolean) },
       { type: 'أغراض حسب الحاجة', items: b.situational.map((i) => i.id) },
     ];
-    await this.lcu.setItemSet(s.id, b.champion.key, b.champion.name, blocks);
+    await this.lcu.setItemSet(s.id, b.champion.key, b.champion.name + (b.role === 'ARAM' ? ' ARAM' : ''), blocks, b.role === 'ARAM' ? 12 : 11);
     this.log('item set imported');
     return true;
   }
@@ -295,7 +348,7 @@ class Engine extends EventEmitter {
   evidenceFor(enemies) {
     if (!this.db) return null;
     const top = enemies.slice().sort((a, b) => (b.kills - b.deaths) - (a.kills - a.deaths)).slice(0, 3);
-    const tables = top.map((e) => ({ name: e.champion.name, vs: this.db.itemsVs(e.champion.key, this.dd.patch) }));
+    const tables = top.map((e) => ({ name: e.champion.name, vs: this.db.itemsVs(e.champion.key, this.dd.patch, this.mode) }));
     return (itemId) => {
       let bonus = 0;
       let text = null;
@@ -339,8 +392,9 @@ class Engine extends EventEmitter {
     this.lastLive = Date.now();
     const g = live.parse(this.dd, data);
     if (!g.me || !g.me.champion) return;
-    const role = g.me.position || (this.state.build && this.state.build.role) || null;
-    if (!this.state.build || this.state.build.champion.key !== g.me.champion.key) {
+    const modeChanged = this.setMode(g.gameMode === 'ARAM' ? 'aram' : 'sr');
+    const role = this.mode === 'aram' ? 'ARAM' : g.me.position || (this.state.build && this.state.build.role) || null;
+    if (modeChanged || !this.state.build || this.state.build.champion.key !== g.me.champion.key || this.state.build.mode !== this.mode) {
       this.state.build = this.makeBuild(g.me.champion, role, null);
     }
     const minutes = g.gameTime / 60;
@@ -557,6 +611,8 @@ class Engine extends EventEmitter {
   lookup(championKey, role) {
     const c = this.dd.champion(championKey);
     if (!c) return null;
+    // Looking up an ARAM build outside a game switches the shop to ARAM, and back.
+    if (!(this.state.game && this.state.game.active) && this.state.client.phase !== 'ChampSelect') this.setMode(role === 'ARAM' ? 'aram' : 'sr');
     this.state.build = this.makeBuild(c, role || null, null);
     this.emitState();
     return true;

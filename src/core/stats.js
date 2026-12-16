@@ -91,19 +91,23 @@ class StatsDb {
     const matchId = match.metadata.matchId;
     if (this.hasSeen(patch, matchId)) return false;
     this.markSeen(patch, matchId);
-    if (info.gameDuration < 900) return false; // remakes and early surrenders tell nothing
+    const aram = isAram(info);
+    if (info.gameDuration < (aram ? 600 : 900)) return false; // remakes and early surrenders tell nothing
     const pd = this.patchData(patch);
-    pd.matches += 1;
+    if (aram) pd.aramMatches = (pd.aramMatches || 0) + 1;
+    else pd.matches += 1;
+    const vsTable = aram ? (pd.vsAram || (pd.vsAram = {})) : pd.vs;
+    const allTable = aram ? (pd.itemsAllAram || (pd.itemsAllAram = {})) : pd.itemsAll;
     const tl = readTimeline(timeline);
 
     for (const p of info.participants) {
-      const entry = this.entryFor(pd, p.championId, p.teamPosition);
+      const entry = this.entryFor(pd, p.championId, aram ? 'ARAM' : p.teamPosition);
       this.addParticipant(entry, p, tl[p.participantId]);
       const enemies = info.participants.filter((x) => x.teamId !== p.teamId);
       const legendaries = this.finalLegendaries(p);
-      for (const id of legendaries) bump(pd.itemsAll, id, p.win);
+      for (const id of legendaries) bump(allTable, id, p.win);
       for (const e of enemies) {
-        const vs = pd.vs[e.championId] || (pd.vs[e.championId] = {});
+        const vs = vsTable[e.championId] || (vsTable[e.championId] = {});
         for (const id of legendaries) bump(vs, id, p.win);
       }
     }
@@ -120,14 +124,15 @@ class StatsDb {
     if (this.personal.seen.includes(match.metadata.matchId)) return;
     this.personal.seen.push(match.metadata.matchId);
     if (this.personal.seen.length > 400) this.personal.seen.shift();
-    const c = this.personal.champs[me.championId] || (this.personal.champs[me.championId] = emptyEntry());
+    const table = isAram(match.info) ? (this.personal.aram || (this.personal.aram = {})) : this.personal.champs;
+    const c = table[me.championId] || (table[me.championId] = emptyEntry());
     this.addParticipant(c, me, tl);
     this.dirty += 1;
   }
 
   entryFor(pd, championId, position) {
     const c = pd.champs[championId] || (pd.champs[championId] = {});
-    const role = LANES.includes(position) ? position : 'ANY';
+    const role = position === 'ARAM' || LANES.includes(position) ? position : 'ANY';
     return c[role] || (c[role] = emptyEntry());
   }
 
@@ -181,7 +186,10 @@ class StatsDb {
     for (const p of ordered) {
       const champ = this.data.patches[p].champs[championKey];
       if (!champ) continue;
-      const entries = role && champ[role] ? [champ[role]] : Object.values(champ);
+      // ARAM and Summoner's Rift are never mixed.
+      const entries = role === 'ARAM' ? (champ.ARAM ? [champ.ARAM] : [])
+        : role && champ[role] ? [champ[role]] : Object.entries(champ).filter(([r]) => r !== 'ARAM').map(([, e]) => e);
+      if (!entries.length) continue;
       for (const e of entries) mergeInto(out, e);
       used = used ? `${used} + ${p}` : p;
       if (out.games >= 80) break;
@@ -196,19 +204,21 @@ class StatsDb {
     return summarize(e, this.dd);
   }
 
-  personalStats(championKey) {
-    const e = this.personal.champs[championKey];
+  personalStats(championKey, mode = 'sr') {
+    const e = (mode === 'aram' ? this.personal.aram || {} : this.personal.champs)[championKey];
     if (!e || !e.games) return null;
     return summarize(e, this.dd);
   }
 
   /** Win rate of each item when facing a champion, compared with the item overall. */
-  itemsVs(enemyKey, patch) {
+  itemsVs(enemyKey, patch, mode = 'sr') {
     const pd = this.data.patches[patch] || this.data.patches[Object.keys(this.data.patches).sort(comparePatch).pop()];
-    if (!pd || !pd.vs[enemyKey]) return {};
+    const vs = pd && (mode === 'aram' ? pd.vsAram || {} : pd.vs);
+    if (!pd || !vs[enemyKey]) return {};
+    const allTable = mode === 'aram' ? pd.itemsAllAram || {} : pd.itemsAll;
     const out = {};
-    for (const [id, gw] of Object.entries(pd.vs[enemyKey])) {
-      const all = pd.itemsAll[id];
+    for (const [id, gw] of Object.entries(vs[enemyKey])) {
+      const all = allTable[id];
       if (!all || gw[0] < 20) continue;
       out[id] = { games: gw[0], winRate: gw[1] / gw[0], delta: bayes(gw, all[1] / all[0], 20) - all[1] / all[0] };
     }
@@ -220,9 +230,10 @@ class StatsDb {
     return {
       patch,
       matches: pd ? pd.matches : 0,
+      aramMatches: pd ? pd.aramMatches || 0 : 0,
       champions: pd ? Object.keys(pd.champs).length : 0,
-      allPatches: Object.fromEntries(Object.entries(this.data.patches).map(([p, d]) => [p, d.matches])),
-      personalGames: Object.values(this.personal.champs).reduce((a, c) => a + c.games, 0),
+      allPatches: Object.fromEntries(Object.entries(this.data.patches).map(([p, d]) => [p, d.matches + (d.aramMatches || 0)])),
+      personalGames: [...Object.values(this.personal.champs), ...Object.values(this.personal.aram || {})].reduce((a, c) => a + c.games, 0),
     };
   }
 }
@@ -393,6 +404,11 @@ class Crawler {
   async crawlPlayer(platform, puuid, count = 10) {
     const since = Date.now() - 14 * 24 * 3600 * 1000;
     const ids = await this.api.matchIds(platform, puuid, { count, startTime: since });
+    // ARAM games of the same players too (queue 450).
+    if (this.getSettings().statsAram !== false) {
+      const aram = await this.api.matchIds(platform, puuid, { count: 5, queue: 450, startTime: since }).catch(() => []);
+      ids.push(...aram);
+    }
     for (const id of ids) {
       if (!this.running) return;
       if (this.db.seenAnywhere(id)) continue;
@@ -423,6 +439,7 @@ class Crawler {
     this.status.state = 'personal';
     this.onUpdate();
     const ids = await this.api.matchIds(platform, this.personalPuuid, { count: 40, queue: 420 });
+    ids.push(...await this.api.matchIds(platform, this.personalPuuid, { count: 30, queue: 450 }).catch(() => []));
     for (const id of ids) {
       if (!this.running) return;
       if (this.db.personal.seen.includes(id)) continue;
@@ -435,6 +452,8 @@ class Crawler {
     this.db.save(true);
   }
 }
+
+function isAram(info) { return info.queueId === 450 || info.gameMode === 'ARAM' || info.mapId === 12; }
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 

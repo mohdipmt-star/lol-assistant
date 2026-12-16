@@ -30,6 +30,7 @@ function mockLcu(state) {
     if (req.headers.authorization !== 'Basic ' + Buffer.from('riot:secret').toString('base64')) return { error: 'auth' };
     const u = req.url;
     if (u === '/lol-gameflow/v1/gameflow-phase') return state.phase;
+    if (u === '/lol-gameflow/v1/session') return state.mode === 'aram' ? { map: { id: 12 }, gameData: { queue: { id: 450, gameMode: 'ARAM' } } } : { map: { id: 11 }, gameData: { queue: { id: 420, gameMode: 'CLASSIC' } } };
     if (u === '/lol-summoner/v1/current-summoner') return { gameName: 'Tester', tagLine: 'ME1', puuid: 'puuid-me', summonerId: 777, summonerLevel: 300 };
     if (u === '/riotclient/region-locale') return { region: 'ME1', locale: 'ar_AE' };
     if (u === '/lol-champ-select/v1/session') return state.session;
@@ -61,7 +62,7 @@ function player(raw, display, team, items, k, d, a, extra = {}) {
   };
 }
 
-function gameData(gold, myItems, time = 900) {
+function gameData(gold, myItems, time = 900, mode = 'CLASSIC') {
   return {
     activePlayer: { riotId: 'JinxP#X', currentGold: gold, level: 11, abilities: { Q: { abilityLevel: 4, displayName: 'Switcheroo!' }, W: { abilityLevel: 2, displayName: 'Zap!' }, E: { abilityLevel: 2, displayName: 'Flame Chompers!' }, R: { abilityLevel: 1, displayName: 'Super Mega Death Rocket!' } } },
     allPlayers: [
@@ -76,7 +77,7 @@ function gameData(gold, myItems, time = 900) {
       player('Lulu', 'Lulu', 'CHAOS', [], 0, 1, 6),
       player('Caitlyn', 'Caitlyn', 'CHAOS', [3031, 3006], 4, 2, 1),
     ],
-    gameData: { gameTime: time, gameMode: 'CLASSIC' },
+    gameData: { gameTime: time, gameMode: mode },
     events: { Events: [] },
   };
 }

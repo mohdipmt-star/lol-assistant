@@ -140,7 +140,7 @@ app.whenReady().then(() => {
 });
 
 function sanitize(p) {
-  const allowed = ['apiKey', 'platform', 'platforms', 'collectStats', 'autoAccept', 'autoRunes', 'autoItemSet', 'autoSpells', 'installPath', 'alwaysOnTop', 'opacity', 'compact', 'clickThrough', 'updateRepo',
+  const allowed = ['apiKey', 'platform', 'platforms', 'collectStats', 'statsAram', 'autoAccept', 'autoRunes', 'autoItemSet', 'autoSpells', 'installPath', 'alwaysOnTop', 'opacity', 'compact', 'clickThrough', 'updateRepo',
     'overlay', 'overlaySkill', 'overlayAlerts', 'overlayPanel', 'alertSound', 'overlayScale'];
   const out = {};
   for (const k of allowed) if (p && p[k] !== undefined) out[k] = p[k];

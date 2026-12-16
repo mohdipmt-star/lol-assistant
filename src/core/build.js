@@ -145,9 +145,37 @@ const SHARD_NAMES = {
   5001: 'صحة متزايدة', 5011: 'صحة', 5013: 'صلابة ومقاومة إبطاء',
 };
 
-const SPELLS = { flash: 4, ignite: 14, tp: 12, heal: 7, exhaust: 3, smite: 11, barrier: 21, cleanse: 1, ghost: 6 };
+const SPELLS = { flash: 4, ignite: 14, tp: 12, heal: 7, exhaust: 3, smite: 11, barrier: 21, cleanse: 1, ghost: 6, mark: 32, clarity: 13 };
+
+/** ARAM: Mark (snowball) for those who jump in, sustain spells for the back line. */
+function aramSpells(arch, style) {
+  const melee = ['tank', 'fighter', 'adassassin', 'onhit'].includes(arch);
+  if (melee) return style === 'defensive' ? [SPELLS.flash, SPELLS.mark] : style === 'aggressive' ? [SPELLS.mark, SPELLS.ignite] : [SPELLS.flash, SPELLS.mark];
+  if (arch === 'apassassin') return [SPELLS.flash, style === 'defensive' ? SPELLS.barrier : SPELLS.ignite];
+  if (arch === 'marksman') return [SPELLS.flash, style === 'aggressive' ? SPELLS.ignite : SPELLS.heal];
+  if (['enchanter', 'apsupport'].includes(arch)) return [SPELLS.flash, style === 'aggressive' ? SPELLS.ignite : style === 'defensive' ? SPELLS.heal : SPELLS.exhaust];
+  return [SPELLS.flash, style === 'aggressive' ? SPELLS.ignite : style === 'defensive' ? SPELLS.barrier : SPELLS.clarity];
+}
+
+const ARAM_GOLD = 1400;
+/** ARAM starts with 1400 gold and no lane items: parts of the first item, then boots and potions. */
+function aramStarter(dd, firstItem) {
+  const out = [];
+  let gold = ARAM_GOLD;
+  const it = dd.items[firstItem];
+  const parts = it ? it.from.map((id) => dd.items[id]).filter(Boolean).sort((a, b) => b.gold - a.gold) : [];
+  for (const p of parts) if (p.gold <= gold - 50) { out.push(p.id); gold -= p.gold; }
+  if (!out.length && parts.length) {
+    // Parts too expensive: buy their own parts.
+    for (const p of parts) for (const c of p.from.map((id) => dd.items[id]).filter(Boolean)) if (c.gold <= gold - 50) { out.push(c.id); gold -= c.gold; }
+  }
+  if (gold >= 350 && dd.items[1001]) { out.push(1001); gold -= dd.items[1001].gold; }
+  while (gold >= 50 && out.filter((x) => x === 2003).length < 3 && dd.items[2003]) { out.push(2003); gold -= 50; }
+  return out;
+}
 
 function defaultSpells(arch, role, style = 'balanced') {
+  if (role === 'ARAM') return aramSpells(arch, style);
   if (role === 'JUNGLE') return [SPELLS.flash, SPELLS.smite];
   if (role === 'BOTTOM') return [SPELLS.flash, style === 'aggressive' ? SPELLS.ignite : style === 'defensive' ? SPELLS.barrier : SPELLS.heal];
   if (role === 'UTILITY') {
@@ -342,7 +370,7 @@ function bestBuild(dd, champion, role, { stats = null, personal = null, riotRune
     const b = dd.boots().find((x) => x.nameEn === name);
     boots = b ? { id: b.id } : null;
   }
-  if (!starter) starter = { items: role === 'JUNGLE' ? JUNGLE_STARTER : STARTERS[arch][style] };
+  if (!starter) starter = { items: role === 'ARAM' ? aramStarter(dd, core[0]) : role === 'JUNGLE' ? JUNGLE_STARTER : STARTERS[arch][style] };
   if (!runes) runes = validRunes(dd, { ...RUNES[arch][style], source: 'rules' });
   if (!spells) spells = { ids: defaultSpells(arch, role, style) };
   if (!skillOrder) skillOrder = DEFAULT_SKILLS;

@@ -89,6 +89,15 @@ class Lcu {
   }
 
   phase() { return this.get('/lol-gameflow/v1/gameflow-phase'); }
+  /** 'aram' or 'sr' for the lobby / game being played (queue 450 or map 12 is ARAM). */
+  async gameMode() {
+    const s = await this.get('/lol-gameflow/v1/session').catch(() => null);
+    const gd = s && s.gameData;
+    const q = gd && gd.queue;
+    const map = s && s.map;
+    if ((q && (q.gameMode === 'ARAM' || q.id === 450)) || (map && map.id === 12)) return 'aram';
+    return 'sr';
+  }
   summoner() { return this.get('/lol-summoner/v1/current-summoner'); }
   champSelect() { return this.get('/lol-champ-select/v1/session'); }
   region() { return this.get('/riotclient/region-locale'); }
@@ -97,8 +106,10 @@ class Lcu {
 
   /** Riot's own recommended rune pages for a champion and position. */
   async recommendedRunes(championId, position) {
-    const pos = (position || 'NONE').toLowerCase();
-    const pages = await this.get(`/lol-perks/v1/recommended-pages/champion/${championId}/position/${pos}/map/11`).catch(() => null);
+    const aram = position === 'ARAM';
+    const pos = aram ? 'none' : (position || 'NONE').toLowerCase();
+    // ARAM has its own recommended pages (map 12).
+    const pages = await this.get(`/lol-perks/v1/recommended-pages/champion/${championId}/position/${pos}/map/${aram ? 12 : 11}`).catch(() => null);
     const page = Array.isArray(pages) ? pages[0] : null;
     if (!page) return null;
     const perks = (page.perks || []).map((p) => (typeof p === 'object' ? p.id : p));
@@ -135,14 +146,14 @@ class Lcu {
   }
 
   /** Write the build as an item set, so it shows in the in-game shop. */
-  async setItemSet(summonerId, championKey, title, blocks) {
+  async setItemSet(summonerId, championKey, title, blocks, mapId = 11) {
     const p = `/lol-item-sets/v1/item-sets/${summonerId}/sets`;
     const current = (await this.get(p)) || { itemSets: [] };
     const others = (current.itemSets || []).filter((s) => !String(s.title).startsWith('مساعد LoL'));
     const set = {
       title: `مساعد LoL - ${title}`.slice(0, 60),
       associatedChampions: [championKey],
-      associatedMaps: [11],
+      associatedMaps: [mapId],
       blocks: blocks.map((b) => ({ type: b.type, items: b.items.map((id) => ({ id: String(id), count: 1 })) })),
       map: 'any', mode: 'any', type: 'custom', sortrank: 0, startedFrom: 'blank',
       uid: `lol-assistant-${championKey}`,

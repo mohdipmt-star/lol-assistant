@@ -10,7 +10,7 @@ let pickerRole = '';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (x) => (x === undefined || x === null ? '' : `${Math.round(x * 100)}%`);
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-const ROLES = { TOP: 'توب', JUNGLE: 'جنقل', MIDDLE: 'ميد', BOTTOM: 'بوت', UTILITY: 'سبورت' };
+const ROLES = { TOP: 'توب', JUNGLE: 'جنقل', MIDDLE: 'ميد', BOTTOM: 'بوت', UTILITY: 'سبورت', ARAM: 'ARAM' };
 
 function toast(msg) {
   const t = $('#toast');
@@ -46,6 +46,7 @@ function renderStatus() {
     `<span class="pill ${c.connected ? 'on' : 'off'}">${c.connected ? 'العميل متصل' : 'العميل غير متصل'}</span>`,
     c.connected ? `<span class="pill">${esc(phases[c.phase] || c.phase)}</span>` : '',
     state.game && state.game.active ? '<span class="pill on">المباراة الحية</span>' : '',
+    state.mode === 'aram' ? '<span class="pill aram">ARAM</span>' : '',
     state.patch ? `<span class="pill">باتش ${esc(state.patch)}</span>` : '',
     c.summoner ? `<span class="pill">${esc(c.summoner.name)}${c.summoner.tag ? '#' + esc(c.summoner.tag) : ''}</span>` : '',
   ];
@@ -254,7 +255,13 @@ function renderSelect() {
   el.innerHTML = `
   <div class="grid">
     <div class="card">
-      <h2>مركزك: ${esc(cs.roleName)}</h2>
+      <h2>${cs.mode === 'aram' ? 'ARAM: الجسر' : `مركزك: ${esc(cs.roleName)}`}</h2>
+      ${cs.bench && cs.bench.length > 1 ? `<h3>البنش: أفضل بطل لك</h3>${cs.bench.map((c) => `
+        <div class="bench ${c.best ? 'best' : ''}"><img class="champ" src="${esc(c.image)}" alt="">
+          <div style="flex:1"><b>${esc(c.name)}</b>${c.mine ? ' <span class="small muted">(بطلك)</span>' : ''}${c.best ? ' <span class="badge">الأفضل</span>' : ''}
+          <div class="small muted">${esc(c.archetype)}${c.need ? ' · ' + esc(c.need) : ''}</div></div>
+          <div class="small" style="text-align:center">${c.winRate !== null ? `فوز ${pct(c.winRate)}<div class="muted">${c.games} مباراة</div>` : '<span class="muted">بدون إحصائيات</span>'}</div>
+        </div>`).join('')}<div class="small muted" style="margin-bottom:8px">بدّل مع البطل الأفضل من البنش فوق في العميل.</div>` : ''}
       <h3>فريقك</h3><div class="row wrap">${cs.allies.map((c) => `<img class="champ" title="${esc(c.name)}" src="${esc(c.image)}" alt="">`).join('') || '<span class="muted">-</span>'}</div>
       <h3>الأعداء</h3><div class="row wrap">${cs.enemies.map((c) => `<img class="champ" title="${esc(c.name)}" src="${esc(c.image)}" alt="">`).join('') || '<span class="muted">ما اختاروا بعد</span>'}</div>
       ${a ? `
@@ -344,6 +351,7 @@ async function renderSettings(force) {
       <div style="margin-top:8px"><input type="password" id="apiKey" placeholder="RGAPI-..." value=""></div>
       <div class="small muted">المفتاح الحالي: ${s.apiKey ? esc(s.apiKey) : 'لا يوجد'}</div>
       <label class="opt"><input type="checkbox" id="collectStats" ${s.collectStats ? 'checked' : ''}> اجمع إحصائيات المباريات في الخلفية</label>
+      <label class="opt"><input type="checkbox" id="statsAram" ${s.statsAram !== false ? 'checked' : ''}> اجمع إحصائيات ARAM بعد</label>
       <h3>منطقتك</h3>
       <select id="platform">${plats.map(([k, v]) => `<option value="${k}" ${s.platform === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
       <h3>مناطق جمع الإحصائيات</h3>
@@ -389,6 +397,7 @@ async function renderSettings(force) {
   $('#saveKey').onclick = async () => {
     const patch = {
       collectStats: $('#collectStats').checked,
+      statsAram: $('#statsAram').checked,
       platform: $('#platform').value,
       platforms: [...document.querySelectorAll('.plat:checked')].map((x) => x.value),
     };

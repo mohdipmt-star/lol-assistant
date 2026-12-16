@@ -137,6 +137,40 @@ const names = (r) => r.items.map((i) => dd.items[i.id].nameEn);
     assert.ok(!db.addMatch({ metadata: { matchId: 'ME1_0' }, info: { gameVersion: '16.24.1', gameDuration: 1800, participants: [] } }, null), 'duplicate ignored');
   });
 
+  await test('ARAM uses its own shop, starting gold and spells', () => {
+    dd.setMode('aram');
+    try {
+      const legend = dd.legendaries().map((i) => i.id);
+      assert.ok(!legend.includes(3026), 'no Guardian Angel in ARAM');
+      assert.ok(legend.includes(3039) || legend.includes(4004), 'ARAM-only items offered');
+      for (const name of ['Jinx', 'Darius', 'Lux', 'Soraka', 'Malphite', 'Zed']) {
+        for (const style of ['aggressive', 'balanced', 'defensive']) {
+          const b = bestBuild(dd, C(name), 'ARAM', { style });
+          const gold = b.starter.items.reduce((a, i) => a + dd.items[i.id].gold, 0);
+          assert.ok(gold <= 1400 && gold >= 900, `${name} ${style} starter ${gold}`);
+          for (const it of [...b.core, ...b.situational, b.boots].filter(Boolean)) assert.ok(dd.items[it.id].aram, `${name}: ${it.name} not in ARAM`);
+          for (const sp of b.spells.ids) assert.ok(dd.spells[sp].aram, `${name}: spell ${sp}`);
+        }
+      }
+      assert.ok(bestBuild(dd, C('Darius'), 'ARAM').spells.ids.includes(32), 'Mark for melee');
+    } finally { dd.setMode('sr'); }
+    assert.ok(dd.legendaries().some((i) => i.id === 3026), 'Guardian Angel back on the Rift');
+  });
+
+  await test('ARAM statistics are kept apart from ranked', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lol-'));
+    const db = new StatsDb(new Store(dir), dd);
+    const mk = (id, queueId, mapId) => ({ metadata: { matchId: id }, info: { gameVersion: '16.24.1', gameDuration: 1000, queueId, mapId, participants: Array.from({ length: 10 }, (_, i) => ({
+      participantId: i + 1, puuid: 'q' + i, teamId: i < 5 ? 100 : 200, win: i < 5, championId: i === 0 ? C('Jinx').key : C(['Garen', 'Ahri', 'LeeSin', 'Thresh', 'Zed', 'Lux', 'Vi', 'Caitlyn', 'Leona'][i - 1]).key,
+      teamPosition: queueId === 450 ? '' : 'BOTTOM', item0: byName('Infinity Edge'), summoner1Id: 4, summoner2Id: 32 })) } });
+    for (let m = 0; m < 20; m++) db.addMatch(mk('A' + m, 450, 12), null);
+    db.addMatch(mk('R1', 420, 11), null);
+    assert.equal(db.championStats(C('Jinx').key, 'ARAM', '16.24').games, 20);
+    assert.equal(db.championStats(C('Jinx').key, 'BOTTOM', '16.24').games, 1);
+    assert.equal(db.championStats(C('Jinx').key, null, '16.24').games, 1, 'any-role ranked excludes ARAM');
+    assert.equal(db.summary('16.24').aramMatches, 20);
+  });
+
   await test('every style has a valid, different build', () => {
     const { allStyles, validRunes } = require('../src/core/build');
     for (const c of Object.values(dd.champions)) {
@@ -253,6 +287,53 @@ const names = (r) => r.items.map((i) => dd.items[i.id].nameEn);
     console.log('   counters in game:', states.filter((x) => x.game && x.game.active).pop().game.counters.map((c) => c.name).join('، '));
     lcu.server.close();
     liveSrv.close();
+  });
+
+  await test('end to end: ARAM champion select with bench, ARAM item set and game', async () => {
+    const { mockLcu, mockLive, gameData } = require('./mock');
+    const { Engine } = require('../src/core/engine');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lol-aram-'));
+    const store = new Store(dir);
+    const f = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', n), 'utf8'));
+    store.write('ddragon-cache.json', { version: dd.version, itemEn: f('item_en_US.json'), itemAr: f('item_ar_AE.json'), champEn: f('champ_en_US.json'), champAr: f('champ_ar_AE.json'), runesEn: f('runes_en_US.json'), runesAr: f('runes_ar_AE.json'), summEn: f('summ_en_US.json'), summAr: f('summ_ar_AE.json') });
+    const lcuState = {
+      phase: 'ChampSelect', mode: 'aram',
+      session: { localPlayerCellId: 0, benchEnabled: true, benchChampions: [{ championId: C('Malphite').key }, { championId: C('Lux').key }],
+        myTeam: [{ cellId: 0, championId: C('Jinx').key, assignedPosition: '' }, { cellId: 1, championId: C('Darius').key }, { cellId: 2, championId: C('Zed').key }, { cellId: 3, championId: C('Caitlyn').key }],
+        theirTeam: [{ championId: C('Soraka').key }, { championId: C('Ahri').key }] },
+    };
+    const lcu = mockLcu(lcuState);
+    await new Promise((r) => lcu.server.listen(0, '127.0.0.1', r));
+    const lockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lol-lock-'));
+    fs.writeFileSync(path.join(lockDir, 'lockfile'), `LeagueClient:1:${lcu.server.address().port}:secret:https`);
+    store.write('settings.json', { installPath: lockDir, collectStats: false, apiKey: '' });
+    const game = { data: null };
+    const liveSrv = mockLive(game);
+    await new Promise((r) => liveSrv.listen(2999, '127.0.0.1', r));
+    const engine = new Engine(store);
+    engine.dd.load = async function () { this._build(store.read('ddragon-cache.json')); };
+    await engine.start();
+    await wait(1500);
+    let s = engine.publicState();
+    assert.equal(s.mode, 'aram');
+    assert.equal(s.build.role, 'ARAM');
+    assert.equal(s.champSelect.bench.length, 3);
+    assert.ok(s.champSelect.bench.find((c) => c.best), 'best bench pick');
+    assert.equal(s.champSelect.bench.find((c) => c.best).id, 'Malphite', 'team without a tank wants Malphite');
+    const put = lcu.calls.filter((c) => c.method === 'PUT' && c.url.startsWith('/lol-item-sets/')).pop();
+    assert.deepEqual(put.body.itemSets[0].associatedMaps, [12], 'ARAM item set');
+    const selectState = JSON.parse(JSON.stringify(s));
+    lcuState.phase = 'InProgress';
+    game.data = gameData(1400, [1055], 600, 'ARAM');
+    await wait(2500);
+    s = engine.publicState();
+    assert.ok(s.game && s.game.active);
+    for (const c of s.game.counters) assert.ok(engine.dd.items[c.id].aram, c.name + ' in ARAM shop');
+    assert.ok(!s.game.priority.some((p) => p.id === 3026), 'no Guardian Angel');
+    if (process.env.DUMP_ARAM) fs.writeFileSync(process.env.DUMP_ARAM, JSON.stringify({ select: selectState, game: s }));
+    lcu.server.close();
+    liveSrv.close();
+    await wait(200);
   });
 
   console.log(failures ? `\n${failures} failed` : '\nall tests passed');

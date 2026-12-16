@@ -103,6 +103,7 @@ class DataDragon {
     this.store = store;
     this.log = log;
     this.ready = false;
+    this.mode = 'sr';
   }
 
   async load() {
@@ -140,7 +141,7 @@ class DataDragon {
     const arItems = (raw.itemAr && raw.itemAr.data) || {};
     this.items = {};
     for (const [id, it] of Object.entries(raw.itemEn.data)) {
-      if (!it.maps || !it.maps['11']) continue;
+      if (!it.maps || !(it.maps['11'] || it.maps['12'])) continue;
       if (id.length > 4) continue; // mode-specific copies (Arena, Ornn upgrades...)
       if (it.requiredChampion || it.requiredAlly) continue;
       const stats = parseStats(it.description);
@@ -159,6 +160,8 @@ class DataDragon {
         passives: passivesOf(it.description),
         flags: flagsOf(it.description, stats),
         kind,
+        sr: !!it.maps['11'],
+        aram: !!it.maps['12'],
         text: stripTags((arItems[id] && arItems[id].description) || it.description),
         image: `${DD}/cdn/${raw.version}/img/item/${id}.png`,
       };
@@ -223,9 +226,11 @@ class DataDragon {
     const arSumm = (raw.summAr && raw.summAr.data) || {};
     this.spells = {};
     for (const [sid, s] of Object.entries(raw.summEn.data)) {
-      if (!s.modes.includes('CLASSIC')) continue;
+      if (!s.modes.includes('CLASSIC') && !s.modes.includes('ARAM')) continue;
       this.spells[Number(s.key)] = {
         id: Number(s.key),
+        sr: s.modes.includes('CLASSIC'),
+        aram: s.modes.includes('ARAM'),
         name: (arSumm[sid] && arSumm[sid].name) || s.name,
         image: `${DD}/cdn/${raw.version}/img/spell/${s.image.full}`,
       };
@@ -255,8 +260,11 @@ class DataDragon {
   isLegendary(id) { const it = this.item(id); return !!it && it.kind === 'legendary'; }
   isBoots(id) { const it = this.item(id); return !!it && it.kind === 'boots' && it.id !== 1001; }
 
-  legendaries() { return Object.values(this.items).filter((i) => i.kind === 'legendary' && i.purchasable); }
-  boots() { return Object.values(this.items).filter((i) => i.kind === 'boots' && i.purchasable && i.id !== 1001 && !this.canonical[i.id]); }
+  /** 'sr' (Summoner's Rift) or 'aram' (Howling Abyss): which shop the lists below use. */
+  setMode(mode) { this.mode = mode === 'aram' ? 'aram' : 'sr'; }
+  inMode(it) { return this.mode === 'aram' ? it.aram : it.sr; }
+  legendaries() { return Object.values(this.items).filter((i) => i.kind === 'legendary' && i.purchasable && this.inMode(i)); }
+  boots() { return Object.values(this.items).filter((i) => i.kind === 'boots' && i.purchasable && i.id !== 1001 && !this.canonical[i.id] && this.inMode(i)); }
 }
 
 module.exports = { DataDragon, parseStats, flagsOf, stripTags };

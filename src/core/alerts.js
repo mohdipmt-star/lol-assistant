@@ -53,7 +53,7 @@ class Alerts {
 
     // You can afford your next item.
     if (snapshot.afford && prev.afford !== snapshot.afford) {
-      this.push(`afford:${snapshot.afford}:${g.me.items.length}`, 'good', `معك ذهب يكفي: ${next.name}`, 'ارجع واشترِه', next.image);
+      this.push(`afford:${snapshot.afford}:${g.me.items.length}`, 'good', `معك ذهب يكفي: ${next.name}`, engine.mode === 'aram' ? 'اشترِه أول ما تموت أو ترجع للقاعدة' : 'ارجع واشترِه', next.image);
     }
 
     // Dead with gold: shopping time.

@@ -199,3 +199,6 @@ body.compact .hide-compact { display: none; }
 .etag.bad { background: #3a1414; color: #ff9a9c; }
 .ptag.imp { background: #2a2412; color: #e8c879; }
 .estat .mid { color: var(--gold); }
+.pill.aram { color: #8cc6ff; border-color: #24496b; }
+.bench { display: flex; gap: 8px; align-items: center; padding: 6px; background: var(--panel2); border-radius: 8px; margin-bottom: 4px; border: 1px solid transparent; }
+.bench.best { border-color: var(--gold); }
