@@ -1,0 +1,39 @@
+# Builds the Windows version and publishes it as a GitHub release when a
+# version tag (v1.2.0, ...) is pushed. The program's "check for update" button
+# reads these releases. Free for public repositories.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm test
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx electron-packager . "LoL Assistant" --platform=win32 --arch=x64 --out=dist --overwrite --ignore="^/test" --ignore="^/dist" --ignore="^/.github"
+      - name: Keep only Arabic and English UI languages
+        shell: pwsh
+        run: Get-ChildItem "dist/LoL Assistant-win32-x64/locales" | Where-Object { $_.Name -notin @('ar.pak','en-US.pak') } | Remove-Item
+      - name: Zip
+        shell: pwsh
+        run: |
+          Copy-Item README.md "dist/LoL Assistant-win32-x64/README.md"
+          Compress-Archive -Path "dist/LoL Assistant-win32-x64/*" -DestinationPath "LoL-Assistant-win64.zip"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: LoL-Assistant-win64.zip
+          generate_release_notes: true

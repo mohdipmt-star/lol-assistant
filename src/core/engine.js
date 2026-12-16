@@ -1,0 +1,514 @@
+'use strict';
+// Ties everything together: watches the client and the game, works out builds
+// and counters, and sends one state object to the window.
+const { EventEmitter } = require('events');
+const { DataDragon } = require('./ddragon');
+const { Lcu } = require('./lcu');
+const live = require('./liveclient');
+const { RiotApi, PLATFORM_NAMES } = require('./riotapi');
+const { StatsDb, Crawler } = require('./stats');
+const { allStyles, purchasePlan, STYLES } = require('./build');
+const { nextSkill } = require('./skills');
+const { Alerts } = require('./alerts');
+const counter = require('./counter');
+const champs = require('./champs');
+const { weightsFor } = require('./profile');
+
+const DEFAULT_SETTINGS = {
+  apiKey: '',
+  platform: 'me1',
+  platforms: ['me1', 'euw1', 'kr'],
+  collectStats: true,
+  autoAccept: false,
+  autoRunes: true,
+  autoItemSet: true,
+  autoSpells: false,
+  installPath: '',
+  alwaysOnTop: true,
+  opacity: 0.95,
+  compact: false,
+  clickThrough: false,
+  playstyle: 'balanced',
+  overlay: true,
+  overlaySkill: true,
+  overlayAlerts: true,
+  overlayPanel: true,
+  alertSound: true,
+  overlayScale: 1,
+  overlayPos: { skill: { x: 41, y: 80 }, alerts: { x: 2, y: 14 }, panel: { x: 2, y: 42 } },
+};
+
+const CLIENT_REGIONS = {
+  EUW: 'euw1', EUNE: 'eun1', NA: 'na1', KR: 'kr', ME1: 'me1', ME: 'me1', TR: 'tr1', BR: 'br1',
+  LA1: 'la1', LA2: 'la2', LAN: 'la1', LAS: 'la2', OC1: 'oc1', OCE: 'oc1', RU: 'ru', JP: 'jp1',
+  SG2: 'sg2', TW2: 'tw2', VN2: 'vn2', PH2: 'ph2', TH2: 'th2',
+};
+
+const ROLE_NAMES = { TOP: 'توب', JUNGLE: 'جنقل', MIDDLE: 'ميد', BOTTOM: 'بوت', UTILITY: 'سبورت' };
+
+class Engine extends EventEmitter {
+  constructor(store) {
+    super();
+    this.store = store;
+    this.settings = { ...DEFAULT_SETTINGS, ...store.read('settings.json', {}) };
+    this.history = store.read('history.json', []);
+    this.logs = [];
+    this.dd = new DataDragon(store, (m) => this.log(m));
+    this.lcu = new Lcu({ getInstallPath: () => this.settings.installPath, log: (m) => this.log(m) });
+    this.api = new RiotApi(() => this.settings.apiKey);
+    this.state = {
+      status: 'starting', error: null, patch: null,
+      client: { connected: false, phase: 'None', summoner: null },
+      champSelect: null, build: null, game: null, lastGame: null,
+      crawler: null, stats: null,
+    };
+    this.importedFor = null;
+    this.gameRecord = null;
+    this.alerts = new Alerts();
+    this.lastLive = 0;
+  }
+
+  log(msg) {
+    const line = `${new Date().toLocaleTimeString()} ${msg}`;
+    this.logs.push(line);
+    if (this.logs.length > 200) this.logs.shift();
+  }
+
+  async start() {
+    try {
+      await this.dd.load();
+      this.state.patch = this.dd.version;
+      this.state.status = 'ready';
+    } catch (e) {
+      this.state.status = 'error';
+      this.state.error = e.message;
+      this.emitState();
+      setTimeout(() => this.start(), 30000);
+      return;
+    }
+    this.db = new StatsDb(this.store, this.dd);
+    this.crawler = new Crawler(this.api, this.db, {
+      getSettings: () => this.settings,
+      getPatch: () => this.dd.patch,
+      log: (m) => this.log(m),
+      onUpdate: () => this.throttledEmit(),
+    });
+    if (this.settings.collectStats) this.crawler.start();
+    this.emitState();
+    this.tick();
+    // A new patch brings new items and numbers: check for it regularly.
+    this.patchTimer = setInterval(() => this.refreshData().catch(() => {}), 30 * 60 * 1000);
+  }
+
+  async refreshData() {
+    const before = this.dd.version;
+    await this.dd.load();
+    this.state.patch = this.dd.version;
+    if (before !== this.dd.version) {
+      this.log(`new patch ${this.dd.version}`);
+      this.state.build = null;
+      this.importedFor = null;
+    }
+    this.emitState();
+    return { before, after: this.dd.version, changed: before !== this.dd.version };
+  }
+
+  async tick() {
+    try {
+      await this.pollClient();
+      await this.pollGame();
+    } catch (e) {
+      this.log('tick: ' + e.message);
+    }
+    this.emitState();
+    const inGame = this.state.game && this.state.game.active;
+    setTimeout(() => this.tick(), inGame ? 1500 : 2000);
+  }
+
+  async pollClient() {
+    const was = this.state.client.connected;
+    const ok = await this.lcu.connect();
+    this.state.client.connected = ok;
+    if (!ok) { this.state.client.phase = 'None'; return; }
+    if (!was) {
+      const s = await this.lcu.summoner().catch(() => null);
+      this.state.client.summoner = s && { name: s.gameName || s.displayName, tag: s.tagLine, puuid: s.puuid, id: s.summonerId, level: s.summonerLevel, icon: s.profileIconId };
+      const region = await this.lcu.region().catch(() => null);
+      const platform = region && CLIENT_REGIONS[String(region.region || '').toUpperCase()];
+      if (platform && !this.settings.platformLocked) {
+        this.settings.platform = platform;
+        if (!this.settings.platforms.includes(platform)) this.settings.platforms.unshift(platform);
+        this.saveSettings();
+      }
+      if (s && s.puuid && this.crawler) this.crawler.setPersonal(s.puuid);
+      this.log('client connected');
+    }
+    const phase = await this.lcu.phase().catch(() => 'None');
+    const prev = this.state.client.phase;
+    this.state.client.phase = phase;
+    if (phase === 'ReadyCheck' && this.settings.autoAccept) await this.lcu.acceptReadyCheck().catch(() => {});
+    if (phase === 'ChampSelect') await this.handleChampSelect();
+    else if (prev === 'ChampSelect') this.state.champSelect = null;
+    if (phase === 'EndOfGame' && this.gameRecord) await this.finishGame();
+  }
+
+  async handleChampSelect() {
+    const s = await this.lcu.champSelect();
+    if (!s) return;
+    const meCell = (s.myTeam || []).find((p) => p.cellId === s.localPlayerCellId);
+    if (!meCell) return;
+    const champKey = meCell.championId || meCell.championPickIntent;
+    const role = (meCell.assignedPosition || '').toUpperCase() || null;
+    const enemies = (s.theirTeam || []).map((p) => p.championId).filter(Boolean).map((k) => this.dd.champion(k)).filter(Boolean);
+    const allies = (s.myTeam || []).filter((p) => p !== meCell).map((p) => p.championId || p.championPickIntent).filter(Boolean).map((k) => this.dd.champion(k)).filter(Boolean);
+    const locked = !!meCell.championId;
+    this.state.champSelect = {
+      role, roleName: ROLE_NAMES[role] || 'غير محدد', locked,
+      allies: allies.map(champView),
+      enemies: enemies.map(champView),
+      enemyAnalysis: enemies.length ? this.compAnalysis(enemies) : null,
+    };
+    if (!champKey) return;
+    const champion = this.dd.champion(champKey);
+    if (!champion) return;
+    const key = `${champKey}:${role}`;
+    if (!this.state.build || this.state.build.key !== key) {
+      const riotRunes = await this.lcu.recommendedRunes(champKey, role).catch(() => null);
+      this.state.build = this.makeBuild(champion, role, riotRunes);
+    }
+    // The pre-game counter picks depend on the enemy picks seen so far.
+    if (enemies.length) this.state.champSelect.counters = this.counterFor(champion, role, enemies.map((c) => ({ champion: c, items: [] })), [], 0).items.slice(0, 4);
+    if (locked && this.importedFor !== key) {
+      this.importedFor = key;
+      await this.autoImport().catch((e) => this.log('import: ' + e.message));
+    }
+  }
+
+  compAnalysis(enemies) {
+    const analyzed = counter.analyzeEnemies(this.dd, enemies.map((c) => ({ champion: c, items: [] })));
+    const t = counter.teamThreats(analyzed);
+    return {
+      physical: Math.round(t.physical * 100),
+      magic: Math.round(t.magic * 100),
+      healing: Math.round(t.healing * 100),
+      shielding: Math.round(t.shielding * 100),
+      cc: Math.round(t.cc * 100),
+      tanks: t.tanks,
+      assassins: analyzed.filter((e) => ['adassassin', 'apassassin'].includes(e.archetype)).map((e) => e.champion.name),
+    };
+  }
+
+  /** Builds for all three styles; the chosen style is the active build. */
+  makeBuild(champion, role, riotRunes) {
+    const stats = this.db ? this.db.championStats(champion.key, role, this.dd.patch) : null;
+    const personal = this.db ? this.db.personalStats(champion.key) : null;
+    const builds = allStyles(this.dd, champion, role, { stats, personal, riotRunes });
+    for (const b of Object.values(builds)) {
+      b.key = `${champion.key}:${role}`;
+      b.roleName = ROLE_NAMES[role] || '';
+      b.plan = purchasePlan(b);
+    }
+    this.builds = builds;
+    return builds[this.settings.playstyle] || builds.balanced;
+  }
+
+  /** Switch between aggressive / balanced / defensive. */
+  async setStyle(style) {
+    if (!STYLES[style]) throw new Error('أسلوب غير معروف');
+    this.settings.playstyle = style;
+    this.saveSettings();
+    if (this.builds) this.state.build = this.builds[style];
+    // Already locked in champion select: put the new runes and items in right away.
+    if (this.state.client.phase === 'ChampSelect' && this.state.champSelect && this.state.champSelect.locked) {
+      await this.autoImport().catch((e) => this.log('import: ' + e.message));
+    }
+    this.emitState();
+    return style;
+  }
+
+  async autoImport() {
+    const b = this.state.build;
+    if (!b) return;
+    if (this.settings.autoRunes && b.runes) await this.importRunes();
+    if (this.settings.autoItemSet) await this.importItemSet();
+    if (this.settings.autoSpells && b.spells && b.spells.ids.length === 2) await this.lcu.setSpells(b.spells.ids[0], b.spells.ids[1]).catch(() => {});
+  }
+
+  async importRunes() {
+    const b = this.state.build;
+    if (!b || !b.runes) throw new Error('لا توجد رونات');
+    await this.lcu.setRunes(b.runes.raw, b.champion.name);
+    this.log('runes imported');
+    return true;
+  }
+
+  async importItemSet() {
+    const b = this.state.build;
+    const s = this.state.client.summoner;
+    if (!b || !s) throw new Error('العميل غير متصل');
+    const blocks = [
+      { type: 'البداية', items: b.starter.items.map((i) => i.id) },
+      { type: 'البناء الأساسي بالترتيب', items: [b.boots && b.boots.id, ...b.core.map((i) => i.id)].filter(Boolean) },
+      { type: 'أغراض حسب الحاجة', items: b.situational.map((i) => i.id) },
+    ];
+    await this.lcu.setItemSet(s.id, b.champion.key, b.champion.name, blocks);
+    this.log('item set imported');
+    return true;
+  }
+
+  async setSpells() {
+    const b = this.state.build;
+    if (!b || !b.spells) throw new Error('لا توجد تعويذات');
+    await this.lcu.setSpells(b.spells.ids[0], b.spells.ids[1]);
+    return true;
+  }
+
+  evidenceFor(enemies) {
+    if (!this.db) return null;
+    const top = enemies.slice().sort((a, b) => (b.kills - b.deaths) - (a.kills - a.deaths)).slice(0, 3);
+    const tables = top.map((e) => ({ name: e.champion.name, vs: this.db.itemsVs(e.champion.key, this.dd.patch) }));
+    return (itemId) => {
+      let bonus = 0;
+      let text = null;
+      for (const t of tables) {
+        const v = t.vs[itemId];
+        if (v && v.delta > 0.01) {
+          bonus += Math.min(0.25, v.delta * 4);
+          if (!text) text = `إحصائيًا يرفع الفوز ${(v.delta * 100).toFixed(1)}% ضد ${t.name}`;
+        }
+      }
+      return bonus ? { bonus, text } : null;
+    };
+  }
+
+  counterFor(champion, role, enemies, myItems, minutes) {
+    const arch = champs.archetypeFor(champion, role);
+    const b = this.state.build;
+    const weights = b && b.champion.key === champion.key ? b.weights : weightsFor(arch);
+    return counter.recommend(this.dd, {
+      champion, archetype: arch, weights, items: myItems, style: this.settings.playstyle,
+      damage: champs.adShare(champion) >= 0.5 ? 'physical' : 'magic',
+    }, enemies, { gameMinutes: minutes, evidence: this.evidenceFor(enemies) });
+  }
+
+  async pollGame() {
+    const phase = this.state.client.phase;
+    // Without the client we still try the game (e.g. client closed or not found).
+    if (this.state.client.connected && !['InProgress', 'Reconnect', 'GameStart'].includes(phase)) {
+      if (this.state.game && this.state.game.active) this.endLive();
+      return;
+    }
+    const data = await live.allGameData();
+    if (!data) {
+      if (this.state.game && this.state.game.active && Date.now() - this.lastLive > 8000) this.endLive();
+      return;
+    }
+    this.lastLive = Date.now();
+    const g = live.parse(this.dd, data);
+    if (!g.me || !g.me.champion) return;
+    const role = g.me.position || (this.state.build && this.state.build.role) || null;
+    if (!this.state.build || this.state.build.champion.key !== g.me.champion.key) {
+      this.state.build = this.makeBuild(g.me.champion, role, null);
+    }
+    const minutes = g.gameTime / 60;
+    const rec = this.counterFor(g.me.champion, role, g.enemies, g.me.items, minutes);
+    const next = this.nextTarget(rec, g.me.items);
+    const purchase = next ? counter.nextPurchase(this.dd, next.id, g.me.items, g.gold) : null;
+    const levels = { Q: g.abilities.Q.level, W: g.abilities.W.level, E: g.abilities.E.level, R: g.abilities.R.level };
+    const order = this.state.build && this.state.build.skillOrder;
+    const ns = nextSkill(order, levels, g.level);
+    const skill = ns && { ...ns, name: g.abilities[ns.key].name, generic: !!(order && order.generic), levels };
+    this.alerts.update(this, g, rec, next && { ...next, purchase }, skill);
+    this.state.game = {
+      skill,
+      alerts: this.alerts.recent(),
+      style: this.settings.playstyle,
+      active: true,
+      time: g.gameTime,
+      gold: g.gold,
+      level: g.level,
+      mode: g.gameMode,
+      me: { champion: champView(g.me.champion), items: g.me.items.map((id) => this.itemView(id)).filter(Boolean), kills: g.me.kills, deaths: g.me.deaths, assists: g.me.assists, cs: g.me.cs },
+      threats: rec.activeThreats.map((t) => ({ ...t, level: Math.round(t.level * 100) })),
+      damageSplit: { physical: Math.round(rec.threats.physical * 100), magic: Math.round(rec.threats.magic * 100) },
+      counters: rec.items,
+      boots: rec.boots,
+      next: next && { ...next, purchase },
+      mostDangerous: rec.mostDangerous && enemyView(this, rec.mostDangerous),
+      enemies: rec.enemies.map((e) => enemyView(this, e)),
+    };
+    this.recordGame(g, rec);
+  }
+
+  /** Next item to aim for: an urgent counter first, otherwise the build plan. */
+  nextTarget(rec, owned) {
+    const have = new Set(owned.map((i) => this.dd.canonicalId(i)));
+    const urgent = rec.items.find((i) => i.score >= 0.6 && !have.has(i.id));
+    if (urgent) return { id: urgent.id, name: urgent.name, image: urgent.image, why: urgent.reasons[0] };
+    const plan = (this.state.build && this.state.build.plan) || [];
+    const legendaryCount = [...have].filter((id) => this.dd.isLegendary(id)).length;
+    for (const id of plan) {
+      if (have.has(id)) continue;
+      if (this.dd.isBoots(id) && [...have].some((h) => this.dd.isBoots(h))) continue;
+      if (legendaryCount >= 6) return null;
+      const it = this.dd.item(id);
+      return { id, name: it.name, image: it.image, why: 'التالي في البناء المقترح' };
+    }
+    return null;
+  }
+
+  itemView(id) {
+    const it = this.dd.item(id);
+    return it ? { id: it.id, name: it.name, image: it.image, kind: it.kind } : null;
+  }
+
+  // Post-game summary: what was suggested, when, and what you bought.
+  recordGame(g, rec) {
+    if (!this.gameRecord) {
+      this.gameRecord = {
+        start: Date.now(), champion: champView(g.me.champion), role: g.me.position,
+        suggested: {}, bought: {}, final: [], enemies: g.enemies.map((e) => champView(e.champion)), kda: null,
+      };
+    }
+    const r = this.gameRecord;
+    const t = Math.round(g.gameTime);
+    for (const c of rec.items.slice(0, 3)) if (!r.suggested[c.id]) r.suggested[c.id] = { t, name: c.name, image: c.image, reason: c.reasons[0] };
+    for (const id of g.me.items) {
+      const cid = this.dd.canonicalId(id);
+      if (!r.bought[cid] && (this.dd.isLegendary(cid) || this.dd.isBoots(cid))) {
+        const it = this.dd.item(cid);
+        r.bought[cid] = { t, name: it.name, image: it.image };
+      }
+    }
+    r.final = g.me.items;
+    r.kda = { k: g.me.kills, d: g.me.deaths, a: g.me.assists, cs: g.me.cs };
+    r.duration = t;
+  }
+
+  endLive() {
+    if (this.state.game) this.state.game.active = false;
+    this.alerts.reset();
+    if (this.gameRecord && !this.state.client.connected) this.finishGame().catch(() => {});
+  }
+
+  async finishGame() {
+    const r = this.gameRecord;
+    if (!r) return;
+    this.gameRecord = null;
+    let win = null;
+    const eog = await this.lcu.endOfGame().catch(() => null);
+    if (eog && eog.teams) {
+      const myTeam = eog.teams.find((t) => t.isPlayerTeam);
+      if (myTeam) win = !!myTeam.isWinningTeam;
+    }
+    const suggestedIds = Object.keys(r.suggested).map(Number);
+    const boughtIds = Object.keys(r.bought).map(Number);
+    const followed = suggestedIds.filter((id) => boughtIds.includes(id));
+    const summary = {
+      id: r.start, date: new Date(r.start).toISOString(), champion: r.champion, role: r.role, win,
+      duration: r.duration, kda: r.kda, enemies: r.enemies,
+      suggested: suggestedIds.map((id) => ({ id, ...r.suggested[id], boughtAt: r.bought[id] ? r.bought[id].t : null })),
+      bought: boughtIds.map((id) => ({ id, ...r.bought[id], wasSuggested: suggestedIds.includes(id) })),
+      followRate: suggestedIds.length ? Math.round((followed.length / suggestedIds.length) * 100) : null,
+      tips: [],
+    };
+    for (const s of summary.suggested) {
+      if (s.boughtAt === null) summary.tips.push(`ما اشتريت ${s.name} مع أنه انقترح بالدقيقة ${Math.floor(s.t / 60)}: ${s.reason}`);
+      else if (s.boughtAt - s.t > 480) summary.tips.push(`اشتريت ${s.name} متأخر ${Math.round((s.boughtAt - s.t) / 60)} دقائق بعد الاقتراح`);
+    }
+    this.history.unshift(summary);
+    this.history = this.history.slice(0, 50);
+    this.store.write('history.json', this.history);
+    this.state.lastGame = summary;
+    this.emitState();
+  }
+
+  saveSettings() { this.store.write('settings.json', this.settings); }
+
+  updateSettings(patch) {
+    const before = { ...this.settings };
+    Object.assign(this.settings, patch);
+    if (patch.platform) this.settings.platformLocked = true;
+    this.saveSettings();
+    if (this.crawler) {
+      if (!this.settings.collectStats) this.crawler.stop();
+      else if (patch.apiKey !== undefined || patch.collectStats || (patch.platforms && String(patch.platforms) !== String(before.platforms))) {
+        this.crawler.players = [];
+        this.crawler.start();
+      }
+    }
+    this.emitState();
+    return this.settings;
+  }
+
+  throttledEmit() {
+    if (this._emitTimer) return;
+    this._emitTimer = setTimeout(() => { this._emitTimer = null; this.emitState(); }, 1000);
+  }
+
+  overlayState() {
+    const g = this.state.game;
+    const s = this.settings;
+    return {
+      active: !!(g && g.active),
+      settings: { overlaySkill: s.overlaySkill, overlayAlerts: s.overlayAlerts, overlayPanel: s.overlayPanel, alertSound: s.alertSound, overlayPos: s.overlayPos, overlayScale: s.overlayScale },
+      skill: g && g.active ? g.skill : null,
+      alerts: g && g.active ? this.alerts.recent(9000) : [],
+      next: g && g.active ? g.next : null,
+      gold: g && g.active ? g.gold : 0,
+      critical: g && g.active ? g.counters.filter((c) => c.important).slice(0, 3) : [],
+      style: STYLES[s.playstyle],
+    };
+  }
+
+  emitState() {
+    this.emit('overlay', this.overlayState());
+    if (this.crawler) {
+      this.state.crawler = { ...this.crawler.status, keyError: this.api.keyError };
+      this.state.stats = this.db.summary(this.dd.patch);
+    }
+    this.emit('state', this.publicState());
+  }
+
+  publicState() {
+    const s = { ...this.state };
+    if (s.build) { const { weights, ...rest } = s.build; s.build = rest; }
+    if (this.builds) {
+      s.styles = Object.fromEntries(Object.entries(this.builds).map(([k, b]) => {
+        const { weights, ...rest } = b;
+        return [k, rest];
+      }));
+    }
+    s.styleNames = STYLES;
+    return {
+      ...s,
+      settings: { ...this.settings, apiKey: this.settings.apiKey ? '••••' + this.settings.apiKey.slice(-4) : '' },
+      hasKey: !!this.settings.apiKey,
+      platforms: PLATFORM_NAMES,
+    };
+  }
+
+  /** Build for any champion, chosen by hand in the window. */
+  lookup(championKey, role) {
+    const c = this.dd.champion(championKey);
+    if (!c) return null;
+    this.state.build = this.makeBuild(c, role || null, null);
+    this.emitState();
+    return true;
+  }
+
+  championList() {
+    return Object.values(this.dd.champions).map(champView).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  }
+}
+
+function champView(c) { return c && { key: c.key, id: c.id, name: c.name, image: c.image }; }
+function enemyView(engine, e) {
+  return {
+    champion: champView(e.champion), kills: e.kills, deaths: e.deaths, assists: e.assists,
+    threat: Math.round(e.threat * 100), physical: Math.round(e.physical * 100), archetype: champs.ARCHETYPES[e.archetype].label,
+    items: e.items.map((id) => engine.itemView(id)).filter(Boolean),
+  };
+}
+
+module.exports = { Engine, DEFAULT_SETTINGS };

@@ -1,0 +1,36 @@
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #fff; user-select: none; }
+.box { position: absolute; transform-origin: top right; }
+body.editing .box { outline: 2px dashed #d8b25a; outline-offset: 6px; cursor: move; min-width: 160px; min-height: 40px; background: rgba(0,0,0,.35); border-radius: 10px; }
+body.editing .box::before { content: attr(data-label); position: absolute; top: -26px; right: 0; background: #d8b25a; color: #1a1406; font-size: 12px; padding: 2px 8px; border-radius: 6px; }
+#editbar { display: none; position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: #131a26; border: 1px solid #d8b25a; padding: 10px 16px; border-radius: 10px; gap: 12px; align-items: center; }
+body.editing #editbar { display: flex; }
+#editbar button { background: #d8b25a; border: none; border-radius: 8px; padding: 6px 12px; font: inherit; font-weight: 700; cursor: pointer; }
+
+/* Skill level-up hint: Q W E R with the one to level glowing. */
+.skills { display: flex; gap: 8px; align-items: flex-end; direction: ltr; }
+.key { width: 52px; height: 52px; border-radius: 10px; background: rgba(10,14,22,.75); border: 2px solid rgba(255,255,255,.15); display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: 20px; color: rgba(255,255,255,.5); position: relative; }
+.key small { font-size: 10px; font-weight: 400; }
+.key.go { color: #1a1406; background: #f3cf6b; border-color: #fff3c4; box-shadow: 0 0 18px 6px rgba(243,207,107,.75); animation: pulse 1s ease-in-out infinite; }
+.key.go::after { content: '▲'; position: absolute; top: -26px; color: #f3cf6b; font-size: 20px; animation: bob .8s ease-in-out infinite; text-shadow: 0 0 6px #000; }
+.skillLabel { text-align: center; margin-top: 6px; font-size: 13px; font-weight: 700; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
+@keyframes pulse { 50% { transform: scale(1.1); } }
+@keyframes bob { 50% { transform: translateY(-5px); } }
+
+/* Alerts */
+.alert { display: flex; gap: 10px; align-items: center; width: 340px; padding: 8px 12px; margin-bottom: 8px; border-radius: 10px; background: rgba(12,16,26,.9); border-inline-start: 4px solid #6f8cf0; box-shadow: 0 4px 14px rgba(0,0,0,.5); animation: slide .35s ease-out; }
+.alert img { width: 40px; height: 40px; border-radius: 6px; }
+.alert .t { font-weight: 800; font-size: 14px; }
+.alert .s { font-size: 12px; color: #c8d0de; margin-top: 2px; }
+.alert.critical { border-color: #ff4d4f; background: rgba(48,10,12,.92); }
+.alert.critical .t { color: #ff8a8c; }
+.alert.warn { border-color: #f0a03c; }
+.alert.good { border-color: #3fb57f; }
+@keyframes slide { from { opacity: 0; transform: translateX(30px); } }
+
+/* Small panel: next item and very important items. */
+.panel { width: 250px; padding: 10px; border-radius: 10px; background: rgba(12,16,26,.82); font-size: 12px; }
+.panel h4 { margin: 0 0 6px; font-size: 12px; color: #d8b25a; }
+.panel .row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.panel img { width: 32px; height: 32px; border-radius: 5px; }
+.panel .crit { color: #ff8a8c; font-weight: 700; }
+.panel .muted { color: #9aa6ba; }
