@@ -81,7 +81,7 @@ function renderGame() {
   const coreHtml = (g.core || []).map((c, i) => `
     <div class="cstep ${c.done ? 'done' : ''} ${c.next ? 'next' : ''}">
       <span class="num">${c.done ? '✔' : i + 1}</span>${img(c, 'pimg')}
-      <div class="pbody"><b>${esc(c.name)}</b><div class="small muted">${esc(c.slot)}</div></div>
+      <div class="pbody"><b>${esc(c.name)}</b> <span class="small muted">${esc(c.slot)}</span>${c.does && !c.done ? `<div class="does">${esc(c.does)}</div>` : ''}</div>
       <div class="pgold">${c.done ? '<span class="good">عندك</span>' : goldTxt(c)}</div>
     </div>`).join('');
   const rushHtml = g.rush ? `<div class="rush">${img(g.rush)}<div><b>اشترِ ${esc(g.rush.name)} الحين (${g.rush.gold})</b>
@@ -92,6 +92,7 @@ function renderGame() {
       <div class="pbody">
         <div class="ptitle"><b>${esc(p.name)}</b> <span class="ptag ${p.tag.c}">${esc(p.tag.t)}</span></div>
         <div class="small muted">${esc(p.reason)}</div>
+        ${p.does ? `<div class="does">وش يسوي: ${esc(p.does)}</div>` : ''}
         ${p.against && p.against.length ? `<div class="vs">${p.against.map((a) => `<span class="vschip">${img(a)}<b>${esc(a.name)}</b> <span class="muted">${esc(a.kda)}</span></span>`).join('')}</div>` : ''}
       </div>
       <div class="pgold">${goldTxt(p)}</div>
@@ -112,17 +113,29 @@ function renderGame() {
 
   // Enemies and the answer to each
   const tg = g.teamGold || { team: 0, enemy: 0, diff: 0 };
+  const answer = (list, empty) => (list.length ? list.map((c) => `
+      <div class="ans">${img(c)}<div><b>${esc(c.name)}</b> <span class="muted small">${c.gold}</span>
+        <div class="small">${esc(c.why)}</div><div class="does">${esc(c.does)}</div></div></div>`).join('') : `<div class="small muted">${empty}</div>`);
   const cards = (g.enemyCards || []).map((e) => `
-    <div class="ecard">
-      <img class="champ big" src="${esc(e.champion.image)}" alt="">
-      <div class="ebody">
-        <div class="row"><b>${esc(e.champion.name)}</b><span class="muted small">${e.level} · ${esc(e.kda)}</span></div>
-        <div class="tags">${e.tags.map((t) => `<span class="etag ${t.c}">${esc(t.t)}</span>`).join('')}</div>
-        <div class="eitems">${e.items.map((i) => img(i)).join('')}</div>
+    <details class="ecard2" ${e.threat >= 55 ? 'open' : ''}>
+      <summary>
+        <img class="champ big" src="${esc(e.champion.image)}" alt="">
+        <div class="ebody">
+          <div class="row"><b>${esc(e.champion.name)}</b><span class="muted small">لفل ${e.level} · ${esc(e.kda)}</span></div>
+          <div class="tags">${e.tags.map((t) => `<span class="etag ${t.c}">${esc(t.t)}</span>`).join('')}</div>
+        </div>
+        <div class="estat"><div class="${e.status.c}">${esc(e.status.t)}</div><div class="ediff ${e.diff >= 0 ? 'good' : 'bad'}">${signK(e.diff)}</div></div>
+        <div class="ecounters">${[...e.counters.survive.slice(0, 1), ...e.counters.kill.slice(0, 1)].map((c) => img(c)).join('')}</div>
+      </summary>
+      <div class="edetail">
+        <div class="lbl">بِلده الحين</div>
+        ${e.items.length ? `<div class="eitems2">${e.items.map((i) => `<div class="eit" title="${esc(i.does)}">${img(i)}<div><div class="small">${esc(i.name)}</div>${i.danger.map((d) => `<span class="dchip">${esc(d)}</span>`).join('')}</div></div>`).join('')}</div>` : '<div class="small muted">ما اشترى أغراض كاملة بعد</div>'}
+        <div class="ans2">
+          <div><div class="lbl">🛡 عشان تتحمله</div>${answer(e.counters.survive, 'ضرره مو مشكلة عليك')}</div>
+          <div><div class="lbl">⚔ عشان تقتله</div>${answer(e.counters.kill, 'ما يحتاج غرض خاص: بِلدك يكفي')}</div>
+        </div>
       </div>
-      <div class="estat"><div class="${e.status.c}">${esc(e.status.t)}</div><div class="ediff ${e.diff >= 0 ? 'good' : 'bad'}">${signK(e.diff)}</div></div>
-      <div class="ecounters">${e.counters.map((c) => `<div class="ec">${img(c)}<div class="n">${esc(c.name)}</div></div>`).join('') || '<span class="muted small">-</span>'}</div>
-    </div>`).join('');
+    </details>`).join('');
 
   el.innerHTML = `
   ${skillHtml || alertsHtml ? `<div class="grid" style="margin-bottom:12px">${skillHtml}${alertsHtml}</div>` : ''}
@@ -212,9 +225,9 @@ function renderBuildCard(b) {
     <h3>ترتيب الشراء</h3><div class="items order">${(b.purchaseOrder || []).map((i) => `<div class="item ${i.big ? 'big' : ''}" title="${esc(i.name)}"><img src="${esc(i.image)}" alt=""></div>`).join('')}</div>
     <h3>البِلد الثابت${b.runes && b.runes.perks[0] ? ` لرونز ${esc(b.runes.perks[0].name)}` : ''} ${b.coreBuild ? `<span class="small">(فوز ${pct(b.coreBuild.winRate)} في ${b.coreBuild.games} مباراة)</span>` : ''}</h3>
     <div class="items core-row">${b.core[0] ? item(b.core[0]) : ''}${b.boots ? item(b.boots) : ''}${b.core.slice(1).map((i) => item(i)).join('')}</div>
-    <div class="small muted">بهالترتيب ودايمًا نفسه. اللي يتغير هو السيتويشنال تحت.</div>
+    <div class="small muted">بهالترتيب ودايمًا نفسه. مبني على نوع البطل (${esc(b.archetypeLabel)}) والرونز المختارة${b.customRunes ? ' (رونزك أنت من العميل)' : ''}. اللي يتغير هو السيتويشنال تحت.</div>
     <h3>السيتويشنال ${situ ? '<span class="small muted">(ضد الأعداء اللي اختاروا)</span>' : '<span class="small muted">(يتحدد في كل قيم حسب الأعداء)</span>'}</h3>
-    ${situ ? situ.map((c) => `<div class="sitrow">${img(c)}<div><b>${esc(c.name)}</b> <span class="ptag ${c.tag.c}">${esc(c.tag.t)}</span><div class="small muted">${esc(c.reason)}</div></div></div>`).join('') : `<div class="items">${b.situational.map((i) => item(i)).join('')}</div>`}
+    ${(situ || b.situational).map((c) => `<div class="sitrow">${img(c)}<div><b>${esc(c.name)}</b> ${c.tag ? `<span class="ptag ${c.tag.c}">${esc(c.tag.t)}</span>` : ''}${c.reason ? `<div class="small muted">${esc(c.reason)}</div>` : ''}${c.does ? `<div class="does">وش يسوي: ${esc(c.does)}</div>` : ''}</div></div>`).join('')}
     ${b.personal ? `<h3>أنت على ${esc(b.champion.name)}</h3><div class="small">${b.personal.games} مباراة · فوز ${pct(b.personal.winRate)}</div>` : ''}
     <h3>المصادر</h3><ul class="small muted">${b.sources.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
   </div>`;

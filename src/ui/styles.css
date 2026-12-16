@@ -214,3 +214,19 @@ body.compact .hide-compact { display: none; }
 .kcard img.mini { width: 20px; height: 20px; border-radius: 4px; }
 .sitrow { display: flex; gap: 8px; align-items: center; padding: 5px; background: var(--panel2); border-radius: 8px; margin-bottom: 4px; }
 .sitrow img { width: 32px; height: 32px; border-radius: 6px; }
+.does { font-size: 11px; color: #a9b6cc; margin-top: 2px; line-height: 1.45; }
+.ecard2 { background: var(--panel2); border-radius: 8px; margin-bottom: 6px; }
+.ecard2 summary { list-style: none; display: grid; grid-template-columns: 48px 1fr auto auto; gap: 8px; align-items: center; padding: 8px; cursor: pointer; }
+.ecard2 summary::-webkit-details-marker { display: none; }
+.ecard2 summary .champ.big { width: 48px; height: 48px; border-radius: 8px; }
+.ecard2[open] summary { border-bottom: 1px solid var(--line); }
+.edetail { padding: 8px 10px 10px; }
+.lbl { font-size: 12px; color: var(--gold); margin: 4px 0; font-weight: 700; }
+.eitems2 { display: flex; flex-wrap: wrap; gap: 6px; }
+.eit { display: flex; gap: 6px; align-items: flex-start; background: var(--bg); border-radius: 6px; padding: 4px 6px; max-width: 190px; }
+.eit img { width: 28px; height: 28px; border-radius: 5px; }
+.dchip { display: inline-block; font-size: 10px; background: #3a1414; color: #ff9a9c; border-radius: 4px; padding: 0 4px; margin: 1px 2px 0 0; }
+.ans2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.ans { display: flex; gap: 6px; align-items: flex-start; background: var(--bg); border-radius: 6px; padding: 6px; margin-bottom: 4px; }
+.ans img { width: 32px; height: 32px; border-radius: 6px; }
+.ecounters img { width: 30px; height: 30px; border-radius: 6px; border: 1px solid #5a4a22; }

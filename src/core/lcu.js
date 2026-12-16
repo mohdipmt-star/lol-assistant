@@ -123,6 +123,20 @@ class Lcu {
     };
   }
 
+  /** The rune page selected in the client right now. */
+  async currentRunePage() {
+    const pg = await this.get('/lol-perks/v1/currentpage').catch(() => null);
+    if (!pg || !pg.selectedPerkIds || !pg.selectedPerkIds.length) return null;
+    const ids = pg.selectedPerkIds;
+    return {
+      name: pg.name || '', ours: String(pg.name || '').startsWith('مساعد LoL'),
+      primary: pg.primaryStyleId, sub: pg.subStyleId,
+      perks: ids.filter((id) => id < 5000 || id > 5999).slice(0, 6),
+      shards: ids.filter((id) => id >= 5000 && id <= 5999).slice(0, 3),
+      keystone: ids[0],
+    };
+  }
+
   /** Replace our rune page (or the current editable one) with this page. */
   async setRunes(page, name) {
     const pages = (await this.get('/lol-perks/v1/pages')) || [];

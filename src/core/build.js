@@ -188,6 +188,36 @@ function defaultSpells(arch, role, style = 'balanced') {
   return [SPELLS.flash, ['adassassin', 'apassassin'].includes(arch) ? SPELLS.ignite : SPELLS.tp];
 }
 
+// What each keystone wants from items: added on top of the champion type,
+// so the core build fits both the champion and the runes you chose.
+const KEYSTONE_TILT = {
+  8005: { ad: 0.2, as: 0.25, crit: 0.2, lethality: 0.1 },                         // Press the Attack
+  8008: { as: 0.45, ad: 0.1, crit: 0.2, critDmg: 0.1, hp: 0.1 },                  // Lethal Tempo
+  8021: { crit: 0.3, as: 0.2, lifesteal: 0.35, ms: 0.2, msPct: 0.2 },             // Fleet Footwork
+  8010: { ad: 0.2, hp: 0.3, haste: 0.2, omnivamp: 0.35, lifesteal: 0.2 },         // Conqueror
+  8112: { lethality: 0.45, ad: 0.2, ap: 0.2, magicPen: 0.35, haste: 0.1 },        // Electrocute
+  8128: { lethality: 0.35, ap: 0.25, magicPen: 0.25 },                            // Dark Harvest
+  9923: { as: 0.25, lethality: 0.25, ad: 0.2 },                                   // Hail of Blades
+  8214: { ap: 0.2, haste: 0.3, hsp: 0.35, mana: 0.2, manaRegen: 0.2 },            // Summon Aery
+  8229: { ap: 0.3, haste: 0.45, magicPen: 0.2, mana: 0.1 },                       // Arcane Comet
+  8230: { haste: 0.45, ms: 0.2, msPct: 0.2, hp: 0.1 },                            // Phase Rush
+  8437: { hp: 0.55, armor: 0.2, mr: 0.2, haste: 0.1 },                            // Grasp of the Undying
+  8439: { armor: 0.45, mr: 0.45, hp: 0.3 },                                       // Aftershock
+  8465: { hsp: 0.35, armor: 0.2, mr: 0.2, haste: 0.3 },                           // Guardian
+  8351: { hp: 0.2, haste: 0.25 },                                                 // Glacial Augment
+  8360: { haste: 0.3 },                                                           // Unsealed Spellbook
+  8369: { crit: 0.2, ap: 0.1, lethality: 0.1 },                                   // First Strike
+};
+
+function keystoneWeights(w, keystone) {
+  const t = KEYSTONE_TILT[keystone];
+  if (!t) return w;
+  const out = { ...w };
+  // Stats the champion barely uses get only half the push.
+  for (const [k, v] of Object.entries(t)) out[k] = Math.min(1, (out[k] || 0) + v * ((out[k] || 0) >= 0.2 ? 1 : 0.5));
+  return out;
+}
+
 // Generic skill order used until match statistics exist for the champion.
 const DEFAULT_SKILLS = { max: 'Q>E>W', first: ['Q', 'W', 'E'], generic: true };
 
@@ -291,7 +321,7 @@ function pickByStyle(list, style, score) {
  * personal: your own statistics on this champion (or null)
  * riotRunes: Riot's recommended rune page from the client (or null)
  */
-function bestBuild(dd, champion, role, { stats = null, personal = null, riotRunes = null, style = 'balanced' } = {}) {
+function bestBuild(dd, champion, role, { stats = null, personal = null, riotRunes = null, style = 'balanced', customRunes = null } = {}) {
   if (!STYLES[style]) style = 'balanced';
   const arch = champs.archetypeFor(champion, role);
   const damage = champs.adShare(champion) >= 0.5 ? 'physical' : 'magic';
@@ -307,17 +337,23 @@ function bestBuild(dd, champion, role, { stats = null, personal = null, riotRune
   let confidence = 'rules';
 
   const statsUsable = stats && stats.games >= 15;
+  // Runes you picked yourself (in the client or in game) decide the build.
+  if (customRunes) {
+    runes = validRunes(dd, { ...customRunes, source: 'client' });
+    sources.push('البِلد مبني على الرونز اللي اخترتها أنت');
+  }
   if (statsUsable) {
     sources.push(`إحصائيات ${stats.games} مباراة من الرانكات العالية (باتش ${stats.patch})`);
     confidence = stats.games >= 150 ? 'high' : stats.games >= 50 ? 'medium' : 'low';
     // Runes first: the core build is the one played with this rune page.
     const pages = (stats.runePages || []).map((pg) => validRunes(dd, pg)).filter(Boolean);
     const page = pickByStyle(pages, style, runeStyleScore);
-    if (page && (style === 'balanced' || runeStyleScore(page) * (style === 'aggressive' ? 1 : -1) >= 0)) runes = { ...page, source: 'stats' };
-    const ksTable = runes && stats.keystones && stats.keystones[runes.perks[0]];
+    if (!runes && page && (style === 'balanced' || runeStyleScore(page) * (style === 'aggressive' ? 1 : -1) >= 0)) runes = { ...page, source: 'stats' };
+    const ks0 = (customRunes && (customRunes.keystone || (customRunes.perks || [])[0])) || (runes && runes.perks[0]);
+    const ksTable = ks0 && stats.keystones && stats.keystones[ks0];
     const ksBuilds = ksTable && ksTable.builds.filter((x) => x.games >= 5);
     const build = ksBuilds && ksBuilds.length ? pickByStyle(ksBuilds, style === 'balanced' ? 'balanced' : style, (x) => offenseOf(dd, x.ids)) : pickByStyle(stats.builds, style, (x) => offenseOf(dd, x.ids));
-    if (ksBuilds && ksBuilds.length) sources.push(`البِلد الأساسي من اللاعبين اللي استخدموا نفس الرونز (${dd.runes[runes.perks[0]] ? dd.runes[runes.perks[0]].name : ''})`);
+    if (ksBuilds && ksBuilds.length) sources.push(`البِلد الأساسي من اللاعبين اللي استخدموا نفس الرونز (${dd.runes[ks0] ? dd.runes[ks0].name : ''})`);
     if (build) {
       core = build.ids.slice();
       coreBuild = { games: build.games, winRate: build.winRate, pickRate: build.games / stats.games };
@@ -350,11 +386,16 @@ function bestBuild(dd, champion, role, { stats = null, personal = null, riotRune
     if (runes) sources.push('رونات Riot الرسمية المقترحة للبطل');
   }
 
+  // The runes are known before the items: the core has to fit them too.
+  if (!runes) runes = validRunes(dd, { ...RUNES[arch][style], source: 'rules' });
+  const keystone = (customRunes && (customRunes.keystone || (customRunes.perks || [])[0])) || (runes && runes.perks && runes.perks[0]);
+  if (keystone && core.length < 3) weights = keystoneWeights(weights, keystone);
+
   // Fill what is missing from the class rules.
   if (core.length < 3) {
     const extra = pickItems(dd, weights, 3 - core.length, { exclude: core, damage });
     core = core.concat(extra);
-    if (!statsUsable) sources.push(`بناء محسوب من نوع البطل (${champs.ARCHETYPES[arch].label}) وخصائص الأغراض`);
+    if (!statsUsable) sources.push(`بناء محسوب من نوع البطل (${champs.ARCHETYPES[arch].label}) والرونز (${dd.runes[keystone] ? dd.runes[keystone].name : '-'}) وخصائص الأغراض`);
   }
   // Defensive style: make sure the build has a real survival item early.
   if (style === 'defensive' && !statsUsable) {
@@ -376,7 +417,6 @@ function bestBuild(dd, champion, role, { stats = null, personal = null, riotRune
     boots = b ? { id: b.id } : null;
   }
   if (!starter) starter = { items: role === 'ARAM' ? aramStarter(dd, core[0]) : role === 'JUNGLE' ? JUNGLE_STARTER : STARTERS[arch][style] };
-  if (!runes) runes = validRunes(dd, { ...RUNES[arch][style], source: 'rules' });
   if (!spells) spells = { ids: defaultSpells(arch, role, style) };
   if (!skillOrder) skillOrder = DEFAULT_SKILLS;
   if (style !== 'balanced') sources.push(`أسلوب ${STYLES[style]}: ${style === 'aggressive' ? 'ضرر أعلى ورونات تبدأ القتال' : 'صمود أعلى ورونات تحميك'}`);
@@ -441,4 +481,4 @@ function purchasePlan(build) {
   return ids;
 }
 
-module.exports = { STYLE_INFO, purchaseOrder, runeTree, bestBuild, allStyles, purchasePlan, pickItems, RUNES, STYLES, SHARD_NAMES, describeRunes, validRunes, styleWeights, offenseOf };
+module.exports = { KEYSTONE_TILT, keystoneWeights, STYLE_INFO, purchaseOrder, runeTree, bestBuild, allStyles, purchasePlan, pickItems, RUNES, STYLES, SHARD_NAMES, describeRunes, validRunes, styleWeights, offenseOf };

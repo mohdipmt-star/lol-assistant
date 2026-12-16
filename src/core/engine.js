@@ -191,10 +191,20 @@ class Engine extends EventEmitter {
     if (!champKey) return;
     const champion = this.dd.champion(champKey);
     if (!champion) return;
-    const key = `${champKey}:${role}`;
+    // Your own rune page in the client (not one we put there): the build follows it.
+    const page = await this.lcu.currentRunePage().catch(() => null);
+    if (page && !page.ours && this.lastClientPage !== page.keystone && this.builds) {
+      const offered = Object.values(this.builds).some((b) => b.runes && b.runes.perks[0] && b.runes.perks[0].id === page.keystone);
+      this.customRunes = offered ? null : page;
+    }
+    if (page && !page.ours) this.lastClientPage = page.keystone;
+    const custom = this.customRunes && !this.customRunes.ours ? this.customRunes : null;
+    const key = `${champKey}:${role}:${custom ? custom.keystone : ''}`;
     if (!this.state.build || this.state.build.key !== key) {
       const riotRunes = await this.lcu.recommendedRunes(champKey, role).catch(() => null);
-      this.state.build = this.makeBuild(champion, role, riotRunes);
+      this.state.build = this.makeBuild(champion, role, riotRunes, custom);
+      this.state.build.key = key;
+      for (const b of Object.values(this.builds)) b.key = key;
     }
     // The pre-game counter picks depend on the enemy picks seen so far.
     if (enemies.length) {
@@ -256,7 +266,7 @@ class Engine extends EventEmitter {
   }
 
   /** Builds for all three styles; the chosen style is the active build. */
-  makeBuild(champion, role, riotRunes) {
+  makeBuild(champion, role, riotRunes, customRunes = null) {
     const stats = this.db ? this.db.championStats(champion.key, role, this.dd.patch) : null;
     const personal = this.db ? this.db.personalStats(champion.key, this.mode) : null;
     if (stats && this.db) {
@@ -264,10 +274,11 @@ class Engine extends EventEmitter {
       const total = role === 'ARAM' ? sum.aramMatches : sum.matches;
       if (total) stats.pickRate = Math.min(1, stats.games / total);
     }
-    const builds = allStyles(this.dd, champion, role, { stats, personal, riotRunes });
+    const builds = allStyles(this.dd, champion, role, { stats, personal, riotRunes, customRunes });
     for (const b of Object.values(builds)) {
       b.key = `${champion.key}:${role}`;
       b.mode = this.mode;
+      b.customRunes = !!customRunes;
       b.roleName = ROLE_NAMES[role] || '';
       b.plan = purchasePlan(b);
       b.purchaseOrder = purchaseOrder(this.dd, b);
@@ -304,6 +315,12 @@ class Engine extends EventEmitter {
     if (!STYLES[style] && style !== 'auto') throw new Error('أسلوب غير معروف');
     this.settings.playstyle = style;
     this.saveSettings();
+    // Choosing a style here means using its runes again, not your own page.
+    if (this.customRunes && this.state.build && this.state.build.customRunes) {
+      this.customRunes = null;
+      this.lastClientPage = null;
+      this.state.build.key = '';
+    }
     if (this.builds) this.state.build = this.builds[this.resolveStyle()];
     // Already locked in champion select: put the new runes and items in right away.
     if (this.state.client.phase === 'ChampSelect' && this.state.champSelect && this.state.champSelect.locked) {
@@ -316,7 +333,8 @@ class Engine extends EventEmitter {
   async autoImport() {
     const b = this.state.build;
     if (!b) return;
-    if (this.settings.autoRunes && b.runes) await this.importRunes();
+    // Never overwrite a rune page you picked yourself.
+    if (this.settings.autoRunes && b.runes && !b.customRunes) await this.importRunes();
     if (this.settings.autoItemSet) await this.importItemSet();
     if (this.settings.autoSpells && b.spells && b.spells.ids.length === 2) await this.lcu.setSpells(b.spells.ids[0], b.spells.ids[1]).catch(() => {});
   }
@@ -399,8 +417,14 @@ class Engine extends EventEmitter {
     if (!g.me || !g.me.champion) return;
     const modeChanged = this.setMode(g.gameMode === 'ARAM' ? 'aram' : 'sr');
     const role = this.mode === 'aram' ? 'ARAM' : g.me.position || (this.state.build && this.state.build.role) || null;
-    if (modeChanged || !this.state.build || this.state.build.champion.key !== g.me.champion.key || this.state.build.mode !== this.mode) {
-      this.state.build = this.makeBuild(g.me.champion, role, null);
+    // In game the real rune page is known: the core build is fixed to it for the whole game.
+    const liveKs = g.runes && g.runes.keystone;
+    const buildKs = this.state.build && this.state.build.runes && this.state.build.runes.perks[0] && this.state.build.runes.perks[0].id;
+    const runesDiffer = liveKs && buildKs !== liveKs && !this.liveRunesUsed;
+    if (modeChanged || runesDiffer || !this.state.build || this.state.build.champion.key !== g.me.champion.key || this.state.build.mode !== this.mode) {
+      const keepStats = this.state.build && this.state.build.champion.key === g.me.champion.key;
+      this.state.build = this.makeBuild(g.me.champion, role, null, liveKs && (runesDiffer || !keepStats) ? g.runes : null);
+      if (liveKs) this.liveRunesUsed = true;
     }
     const minutes = g.gameTime / 60;
     // Auto style can change during the game as the gold difference moves.
@@ -512,6 +536,9 @@ class Engine extends EventEmitter {
 
   endLive() {
     if (this.state.game) this.state.game.active = false;
+    this.liveRunesUsed = false;
+    this.customRunes = null;
+    this.lastClientPage = null;
     this.alerts.reset();
     if (this.gameRecord && !this.state.client.connected) this.finishGame().catch(() => {});
   }

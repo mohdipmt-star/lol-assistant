@@ -86,6 +86,28 @@ function flagsOf(description, stats) {
   };
 }
 
+/**
+ * What the item does, short: its stats on one line, then each passive or active
+ * with the first sentence of its text. Read from Riot's (Arabic) description.
+ */
+function explain(description) {
+  const d = String(description || '');
+  const statsBlock = (d.match(/<stats>([\s\S]*?)<\/stats>/) || [])[1] || '';
+  const statsText = statsBlock.split(/<br\s*\/?>/i).map((x) => stripTags(x).trim()).filter((x) => x && !/^0(%| )/.test(x)).join(' · ');
+  const effects = [];
+  const re = /<(passive|active)>([\s\S]*?)<\/\1>(?:<br\s*\/?>)?([\s\S]*?)(?=<br\s*\/?><br\s*\/?>|<(?:passive|active)>|<\/mainText>|$)/gi;
+  let m;
+  while ((m = re.exec(d)) && effects.length < 3) {
+    const name = stripTags(m[2]).trim();
+    let text = stripTags(m[3]).replace(/\s+/g, ' ').trim();
+    const cut = text.search(/[.。]\s/);
+    if (cut > 30) text = text.slice(0, cut + 1);
+    if (text.length > 170) text = text.slice(0, 167) + '…';
+    if (name) effects.push({ name, active: m[1].toLowerCase() === 'active', text });
+  }
+  return { statsText, effects };
+}
+
 function classify(item, id) {
   const tags = item.tags || [];
   if (tags.includes('Trinket')) return 'trinket';
@@ -163,6 +185,7 @@ class DataDragon {
         sr: !!it.maps['11'],
         aram: !!it.maps['12'],
         text: stripTags((arItems[id] && arItems[id].description) || it.description),
+        ...explain((arItems[id] && arItems[id].description) || it.description),
         image: `${DD}/cdn/${raw.version}/img/item/${id}.png`,
       };
     }
@@ -267,4 +290,4 @@ class DataDragon {
   boots() { return Object.values(this.items).filter((i) => i.kind === 'boots' && i.purchasable && i.id !== 1001 && !this.canonical[i.id] && this.inMode(i)); }
 }
 
-module.exports = { DataDragon, parseStats, flagsOf, stripTags };
+module.exports = { DataDragon, parseStats, flagsOf, stripTags, explain };

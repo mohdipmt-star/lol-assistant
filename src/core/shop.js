@@ -49,42 +49,104 @@ function tagsFor(e) {
   return tags;
 }
 
-/** The two best answers to one enemy, for your champion. */
+const SURVIVE = ['physical', 'magic', 'crit', 'attackSpeed', 'cc', 'burst'];
+const KILL = ['healing', 'shielding', 'armorStack', 'mrStack', 'hpStack'];
+
+/** Why an item answers this one enemy, in their name. */
+function whyVs(rule, e) {
+  const n = e.champion.name;
+  switch (rule) {
+    case 'healing': return `يقلل علاج ${n} (جروح خطيرة)، فيصير قتله أسهل`;
+    case 'shielding': return `يكسر الدروع الواقية اللي تحمي ${n}`;
+    case 'physical': return `يقلل ضرر ${n} الفيزيائي عليك`;
+    case 'magic': return `يقلل ضرر ${n} السحري عليك`;
+    case 'crit': return `يقلل ضرر ضربات ${n} الحرجة`;
+    case 'attackSpeed': return `يبطئ هجمات ${n} اللي يعتمد عليها`;
+    case 'cc': return `يحميك من شل الحركة من ${n}`;
+    case 'burst': return `تنجو من ضرر ${n} المفاجئ وما يقتلك بضربة وحدة`;
+    case 'armorStack': return `يخترق دروع ${n} (${Math.round(e.armor)} دروع من الأغراض)`;
+    case 'mrStack': return `يخترق مقاومة ${n} السحرية (${Math.round(e.mr)} من الأغراض)`;
+    case 'hpStack': return `يضرب بنسبة من صحة ${n} العالية`;
+    default: return '';
+  }
+}
+
+/** What the item does, in one line: stats, then its main effect. */
+function doesText(it) {
+  const eff = (it.effects || [])[0];
+  return [it.statsText, eff ? `${eff.active ? 'تفعيل' : 'ميزة'} «${eff.name}»: ${eff.text}` : ''].filter(Boolean).join(' — ');
+}
+
+/** Best answers to one enemy, split in two: to survive them, and to kill them. */
 function countersForEnemy(dd, me, e, owned, n = 2) {
   const levels = enemyLevels(e);
   const myDamage = me.damage;
   const ownedPassives = new Set();
   for (const id of owned) { const it = dd.item(id); if (it) it.passives.forEach((p) => ownedPassives.add(p)); }
-  const scored = [];
+  const groups = { survive: [], kill: [] };
   for (const it of dd.legendaries()) {
     if (owned.has(it.id) || it.passives.some((p) => ownedPassives.has(p))) continue;
     if (counter.wrongDamage(it, myDamage)) continue;
     const f = fit(it, me.weights);
     if (f < 0.25) continue;
-    let score = 0;
-    const why = [];
-    for (const rule of counter.RULES) {
-      if (rule.forDamage && rule.forDamage !== myDamage) continue;
-      const level = clamp01(levels[rule.id] || 0);
-      if (level < 0.25) continue;
-      const m = rule.match(it, me);
-      if (m <= 0) continue;
-      score += level * Math.min(1.4, m) * (0.1 + 0.9 * Math.pow(f, 1.4)) * counter.styleFactor(me.style, rule.id);
-      why.push(rule.label);
+    for (const [group, ids] of [['survive', SURVIVE], ['kill', KILL]]) {
+      let score = 0;
+      let best = null;
+      for (const rule of counter.RULES) {
+        if (!ids.includes(rule.id)) continue;
+        if (rule.forDamage && rule.forDamage !== myDamage) continue;
+        const level = clamp01(levels[rule.id] || 0);
+        if (level < 0.25) continue;
+        const m = rule.match(it, me);
+        if (m <= 0) continue;
+        const sc = level * Math.min(1.4, m) * (0.1 + 0.9 * Math.pow(f, 1.4)) * counter.styleFactor(me.style, rule.id);
+        score += sc;
+        if (!best || sc > best.sc) best = { sc, rule: rule.id };
+      }
+      if (score > 0.12) groups[group].push({ id: it.id, name: it.name, image: it.image, gold: it.gold, score, why: whyVs(best.rule, e), does: doesText(it) });
     }
-    if (score > 0.12) scored.push({ id: it.id, name: it.name, image: it.image, score, why });
   }
-  scored.sort((a, b) => b.score - a.score);
-  const picked = [];
-  const used = new Set();
-  for (const s of scored) {
-    const it = dd.items[s.id];
-    if (it.passives.some((p) => used.has(p))) continue;
-    it.passives.forEach((p) => used.add(p));
-    picked.push(s);
-    if (picked.length >= n) break;
-  }
-  return picked;
+  const pick = (list) => {
+    list.sort((a, b) => b.score - a.score);
+    const out = [];
+    const used = new Set();
+    for (const x of list) {
+      const it = dd.items[x.id];
+      if (it.passives.some((p) => used.has(p))) continue;
+      it.passives.forEach((p) => used.add(p));
+      out.push(x);
+      if (out.length >= n) break;
+    }
+    return out;
+  };
+  const survive = pick(groups.survive);
+  const kill = pick(groups.kill.filter((x) => !survive.some((y) => y.id === x.id)));
+  return { survive, kill };
+}
+
+/** What makes an enemy's item dangerous, as short labels. */
+function itemDanger(it) {
+  const s = it.stats || {};
+  const f = it.flags || {};
+  const out = [];
+  if (f.stasis) out.push('يوقف الزمن (ما ينضرب)');
+  if (f.spellShield) out.push('يصد أول مهارة');
+  if (f.lifeline) out.push('ينقذه وقت الخطر');
+  if (f.cleanse) out.push('يفك شل الحركة');
+  if ((s.lifesteal || 0) + (s.omnivamp || 0) > 0) out.push('يعالج من الضرر');
+  if (s.hsp) out.push('يقوي العلاج والدروع');
+  if (f.antiheal) out.push('جروح خطيرة');
+  if (s.lethality) out.push('قتل سريع (اختراق)');
+  if (s.armorPenPct) out.push('اختراق دروع');
+  if (s.magicPen || s.magicPenPct) out.push('اختراق سحري');
+  if (f.maxHpDamage) out.push('ضرر بنسبة الصحة');
+  if ((s.crit || 0) >= 20) out.push('كريت');
+  if ((s.ap || 0) >= 80) out.push('ضرر سحري عالي');
+  if ((s.armor || 0) >= 40) out.push('دروع');
+  if ((s.mr || 0) >= 40) out.push('مقاومة سحرية');
+  if ((s.hp || 0) >= 350) out.push('صحة عالية');
+  if ((s.as || 0) >= 35) out.push('سرعة هجوم');
+  return out.slice(0, 2);
 }
 
 /** One card per enemy: who they are, how strong vs you, and what answers them. */
@@ -100,7 +162,7 @@ function enemyCards(dd, me, analyzed, myValue, myLevel, owned) {
       champion: { key: e.champion.key, name: e.champion.name, image: e.champion.image },
       level: e.level || 0,
       kda: `${e.kills}/${e.deaths}/${e.assists}`,
-      items: e.items.map((id) => dd.item(id)).filter((it) => it && it.kind !== 'trinket').map((it) => ({ id: it.id, name: it.name, image: it.image })),
+      items: e.items.map((id) => dd.item(id)).filter((it) => it && it.kind !== 'trinket' && it.kind !== 'consumable').map((it) => ({ id: it.id, name: it.name, image: it.image, danger: itemDanger(it), does: doesText(it) })),
       value, diff, status,
       threat: Math.round(e.threat * 100),
       tags: tagsFor(e),
@@ -116,6 +178,7 @@ function entry(dd, id, ownedList, gold, extra = {}) {
   const p = counter.nextPurchase(dd, id, ownedList, gold);
   return {
     id: it.id, name: it.name, image: it.image, gold: it.gold,
+    does: doesText(it),
     cost: p ? p.cost : it.gold,
     affordable: !!(p && p.complete),
     missing: p && !p.complete ? p.remaining : 0,
@@ -247,4 +310,4 @@ function swaps(dd, rec, ownedList, weights, gameMinutes) {
   return out;
 }
 
-module.exports = { itemsValue, enemyCards, buyPriority, coreSteps, situational, rushComponent, swaps, countersForEnemy, tagsFor };
+module.exports = { itemDanger, doesText, SURVIVE, KILL, itemsValue, enemyCards, buyPriority, coreSteps, situational, rushComponent, swaps, countersForEnemy, tagsFor };

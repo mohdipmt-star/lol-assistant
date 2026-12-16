@@ -295,6 +295,22 @@ const names = (r) => r.items.map((i) => dd.items[i.id].nameEn);
     assert.notEqual(engine.publicState().build.runes.perks[0].id, before);
     await engine.setStyle('balanced');
 
+    // Each enemy: what to buy to survive them and to kill them, with what the item does.
+    const zedCard = s.game.enemyCards.find((e) => e.champion.name === C('Zed').name);
+    assert.ok(zedCard.counters.survive.length, 'survive Zed');
+    assert.ok(zedCard.counters.survive[0].why.includes(C('Zed').name) && zedCard.counters.survive[0].does, 'explained');
+    const sorakaCard = s.game.enemyCards.find((e) => e.champion.name === C('Soraka').name);
+    assert.ok(sorakaCard.counters.kill.some((c) => engine.dd.items[c.id].flags.antiheal), 'anti-heal to kill Soraka');
+    assert.ok(s.game.situational.every((x) => x.does), 'situational items say what they do');
+    assert.ok(s.game.core.length === 4 && s.game.core.some((c) => c.next), 'fixed core with next step');
+
+    // In game you play Fleet Footwork: the core is rebuilt once for those runes.
+    game.data = gameData(1400, [1055, 1038], 950, 'CLASSIC', 8021);
+    await wait(2500);
+    s = engine.publicState();
+    assert.equal(s.build.runes.perks[0].id, 8021, 'build follows the live runes');
+    assert.ok(s.build.customRunes);
+
     // Later: you bought an anti-heal item; the game ends.
     game.data = gameData(300, [byName('Mortal Reminder'), 3006], 1500);
     await wait(2000);

@@ -62,9 +62,10 @@ function player(raw, display, team, items, k, d, a, extra = {}) {
   };
 }
 
-function gameData(gold, myItems, time = 900, mode = 'CLASSIC') {
+function gameData(gold, myItems, time = 900, mode = 'CLASSIC', keystone = null) {
+  const fullRunes = keystone ? { keystone: { id: keystone }, primaryRuneTree: { id: 8000 }, secondaryRuneTree: { id: 8300 }, generalRunes: [keystone, 9111, 9104, 8014, 8345, 8347].map((id) => ({ id })), statRunes: [{ id: 5005 }, { id: 5008 }, { id: 5011 }] } : undefined;
   return {
-    activePlayer: { riotId: 'JinxP#X', currentGold: gold, level: 11, abilities: { Q: { abilityLevel: 4, displayName: 'Switcheroo!' }, W: { abilityLevel: 2, displayName: 'Zap!' }, E: { abilityLevel: 2, displayName: 'Flame Chompers!' }, R: { abilityLevel: 1, displayName: 'Super Mega Death Rocket!' } } },
+    activePlayer: { riotId: 'JinxP#X', currentGold: gold, level: 11, fullRunes, abilities: { Q: { abilityLevel: 4, displayName: 'Switcheroo!' }, W: { abilityLevel: 2, displayName: 'Zap!' }, E: { abilityLevel: 2, displayName: 'Flame Chompers!' }, R: { abilityLevel: 1, displayName: 'Super Mega Death Rocket!' } } },
     allPlayers: [
       player('Jinx', 'Jinx', 'ORDER', myItems, 3, 2, 4, { position: 'BOTTOM' }),
       player('Thresh', 'Thresh', 'ORDER', [], 0, 3, 8),
