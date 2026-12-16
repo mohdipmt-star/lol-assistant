@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - run: npx electron-packager . "LoL Assistant" --platform=win32 --arch=x64 --out=dist --overwrite --ignore="^/test" --ignore="^/dist" --ignore="^/.github"
+      - run: npx electron-packager . "LoL Assistant" --platform=win32 --arch=x64 --icon=build/icon.ico --out=dist --overwrite --ignore="^/test" --ignore="^/dist" --ignore="^/.github"
       - name: Keep only Arabic and English UI languages
         shell: pwsh
         run: Get-ChildItem "dist/LoL Assistant-win32-x64/locales" | Where-Object { $_.Name -notin @('ar.pak','en-US.pak') } | Remove-Item

@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('./i18n');
 // "Check for update": looks at the latest release on the GitHub repository the
 // program is published from (free). Opens the download if there is a newer one.
 const { request } = require('./http');
@@ -17,9 +18,9 @@ function newer(a, b) {
 
 async function check(currentVersion, repo) {
   const r = repo || DEFAULT_REPO;
-  if (!r) return { configured: false, message: 'ما تم ربط البرنامج بمكان التحديثات بعد. أضف اسم مستودع GitHub في الإعدادات.' };
+  if (!r) return { configured: false, message: tx('ما تم ربط البرنامج بمكان التحديثات بعد. أضف اسم مستودع GitHub في الإعدادات.', 'No update source set. Add a GitHub repository in settings.') };
   const res = await request(`https://api.github.com/repos/${r}/releases/latest`, { headers: { 'User-Agent': 'lol-assistant' } });
-  if (res.status !== 200 || !res.json) throw new Error('تعذر الوصول لصفحة التحديثات');
+  if (res.status !== 200 || !res.json) throw new Error(tx('تعذر الوصول لصفحة التحديثات', 'Could not reach the update page'));
   const latest = res.json.tag_name;
   const asset = (res.json.assets || []).find((a) => /\.zip$|\.exe$/i.test(a.name));
   return {

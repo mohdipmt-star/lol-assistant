@@ -1,14 +1,14 @@
 {
   "name": "lol-assistant",
   "productName": "LoL Assistant",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "مساعد مجاني لـ League of Legends: أفضل بِلد، وأغراض مضادة أثناء المباراة، وإحصائيات.",
   "main": "main.js",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "test": "node test/run.js",
-    "package-win": "electron-packager . \"LoL Assistant\" --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/test --ignore=^/dist"
+    "package-win": "electron-packager . \"LoL Assistant\" --platform=win32 --arch=x64 --icon=build/icon.ico --out=dist --overwrite --ignore=^/test --ignore=^/dist"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",

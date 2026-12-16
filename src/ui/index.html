@@ -2,32 +2,26 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://ddragon.leagueoflegends.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
-<title>مساعد LoL</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://ddragon.leagueoflegends.com data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+<title>LoL Assistant</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand"><span class="logo">⚔</span> مساعد LoL</div>
-  <div class="status" id="status"></div>
-  <button class="icon" id="compactBtn" title="الوضع المصغر (Ctrl+Shift+K)">▣</button>
-</header>
-<nav class="tabs" id="tabs">
-  <button data-tab="game" class="active">المباراة</button>
-  <button data-tab="build">البِلد</button>
-  <button data-tab="select">اختيار الأبطال</button>
-  <button data-tab="history">السجل</button>
-  <button data-tab="stats">الإحصائيات</button>
-  <button data-tab="settings">الإعدادات</button>
-</nav>
-<main>
-  <section id="tab-game" class="tab active"></section>
-  <section id="tab-build" class="tab"></section>
-  <section id="tab-select" class="tab"></section>
-  <section id="tab-history" class="tab"></section>
-  <section id="tab-stats" class="tab"></section>
-  <section id="tab-settings" class="tab"></section>
-</main>
+<div class="app">
+  <nav class="rail" id="rail"></nav>
+  <div class="content" id="content">
+    <header class="top">
+      <div class="who"><img id="topImg" alt=""><div><h1 id="topT"></h1><div class="dim sm" id="topS"></div></div></div>
+      <div class="steps" id="steps"></div>
+      <div class="acts" id="acts"></div>
+    </header>
+    <section class="view" id="v-now"></section>
+    <section class="view" id="v-champ"><div id="champTool"></div><div id="champPanel"></div></section>
+    <section class="view" id="v-hist"></section>
+    <section class="view" id="v-stats"></section>
+    <section class="view" id="v-set"></section>
+  </div>
+</div>
 <div id="toast" class="toast"></div>
 <script src="app.js"></script>
 </body>

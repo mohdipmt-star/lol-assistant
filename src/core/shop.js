@@ -1,4 +1,5 @@
 'use strict';
+const { tx, joinList, andJoin } = require('./i18n');
 // In-game shopping view: what to buy in what order, what to swap or sell,
 // and the counter items for each enemy one by one.
 const counter = require('./counter');
@@ -37,15 +38,15 @@ function enemyLevels(e) {
 
 function tagsFor(e) {
   const tags = [];
-  if (e.physical >= 0.65) tags.push({ t: 'ضرر فيزيائي', c: 'phys' });
-  else if (e.magic >= 0.65) tags.push({ t: 'ضرر سحري', c: 'magic' });
-  else tags.push({ t: 'ضرر مختلط', c: 'mixed' });
-  if (e.crit >= 0.4) tags.push({ t: 'كريت', c: 'warn' });
-  if (e.healing >= 0.4) tags.push({ t: 'يعالج', c: 'heal' });
-  if (e.shielding >= 0.5) tags.push({ t: 'دروع واقية', c: 'heal' });
-  if (e.archetype === 'tank') tags.push({ t: 'دبابة', c: 'tank' });
-  if (e.burst >= 0.6) tags.push({ t: 'قاتل', c: 'bad' });
-  if (e.cc >= 0.7) tags.push({ t: 'شل حركة', c: 'warn' });
+  if (e.physical >= 0.65) tags.push({ t: tx('ضرر فيزيائي', 'Physical'), c: 'phys' });
+  else if (e.magic >= 0.65) tags.push({ t: tx('ضرر سحري', 'Magic'), c: 'magic' });
+  else tags.push({ t: tx('ضرر مختلط', 'Mixed'), c: 'mixed' });
+  if (e.crit >= 0.4) tags.push({ t: tx('كريت', 'Crit'), c: 'warn' });
+  if (e.healing >= 0.4) tags.push({ t: tx('يعالج', 'Heals'), c: 'heal' });
+  if (e.shielding >= 0.5) tags.push({ t: tx('دروع واقية', 'Shields'), c: 'heal' });
+  if (e.archetype === 'tank') tags.push({ t: tx('دبابة', 'Tank'), c: 'tank' });
+  if (e.burst >= 0.6) tags.push({ t: tx('قاتل', 'Assassin'), c: 'bad' });
+  if (e.cc >= 0.7) tags.push({ t: tx('شل حركة', 'CC'), c: 'warn' });
   return tags;
 }
 
@@ -56,17 +57,17 @@ const KILL = ['healing', 'shielding', 'armorStack', 'mrStack', 'hpStack'];
 function whyVs(rule, e) {
   const n = e.champion.name;
   switch (rule) {
-    case 'healing': return `يقلل علاج ${n} (جروح خطيرة)، فيصير قتله أسهل`;
-    case 'shielding': return `يكسر الدروع الواقية اللي تحمي ${n}`;
-    case 'physical': return `يقلل ضرر ${n} الفيزيائي عليك`;
-    case 'magic': return `يقلل ضرر ${n} السحري عليك`;
-    case 'crit': return `يقلل ضرر ضربات ${n} الحرجة`;
-    case 'attackSpeed': return `يبطئ هجمات ${n} اللي يعتمد عليها`;
-    case 'cc': return `يحميك من شل الحركة من ${n}`;
-    case 'burst': return `تنجو من ضرر ${n} المفاجئ وما يقتلك بضربة وحدة`;
-    case 'armorStack': return `يخترق دروع ${n} (${Math.round(e.armor)} دروع من الأغراض)`;
-    case 'mrStack': return `يخترق مقاومة ${n} السحرية (${Math.round(e.mr)} من الأغراض)`;
-    case 'hpStack': return `يضرب بنسبة من صحة ${n} العالية`;
+    case 'healing': return tx(`يقلل علاج ${n} (جروح خطيرة)، فيصير قتله أسهل`, `Cuts ${n}'s healing (Grievous Wounds), easier to kill`);
+    case 'shielding': return tx(`يكسر الدروع الواقية اللي تحمي ${n}`, `Breaks the shields protecting ${n}`);
+    case 'physical': return tx(`يقلل ضرر ${n} الفيزيائي عليك`, `Reduces ${n}'s physical damage on you`);
+    case 'magic': return tx(`يقلل ضرر ${n} السحري عليك`, `Reduces ${n}'s magic damage on you`);
+    case 'crit': return tx(`يقلل ضرر ضربات ${n} الحرجة`, `Reduces ${n}'s critical strike damage`);
+    case 'attackSpeed': return tx(`يبطئ هجمات ${n} اللي يعتمد عليها`, `Slows ${n}'s attacks`);
+    case 'cc': return tx(`يحميك من شل الحركة من ${n}`, `Protects you from ${n}'s crowd control`);
+    case 'burst': return tx(`تنجو من ضرر ${n} المفاجئ وما يقتلك بضربة وحدة`, `Survive ${n}'s burst so they can't one-shot you`);
+    case 'armorStack': return tx(`يخترق دروع ${n} (${Math.round(e.armor)} دروع من الأغراض)`, `Pierces ${n}'s armor (${Math.round(e.armor)} from items)`);
+    case 'mrStack': return tx(`يخترق مقاومة ${n} السحرية (${Math.round(e.mr)} من الأغراض)`, `Pierces ${n}'s magic resist (${Math.round(e.mr)} from items)`);
+    case 'hpStack': return tx(`يضرب بنسبة من صحة ${n} العالية`, `Damage based on ${n}'s high health`);
     default: return '';
   }
 }
@@ -74,7 +75,7 @@ function whyVs(rule, e) {
 /** What the item does, in one line: stats, then its main effect. */
 function doesText(it) {
   const eff = (it.effects || [])[0];
-  return [it.statsText, eff ? `${eff.active ? 'تفعيل' : 'ميزة'} «${eff.name}»: ${eff.text}` : ''].filter(Boolean).join(' — ');
+  return [it.statsText, eff ? `${eff.active ? tx('تفعيل', 'Active') : tx('ميزة', 'Passive')} «${eff.name}»: ${eff.text}` : ''].filter(Boolean).join(' — ');
 }
 
 /** Best answers to one enemy, split in two: to survive them, and to kill them. */
@@ -129,23 +130,23 @@ function itemDanger(it) {
   const s = it.stats || {};
   const f = it.flags || {};
   const out = [];
-  if (f.stasis) out.push('يوقف الزمن (ما ينضرب)');
-  if (f.spellShield) out.push('يصد أول مهارة');
-  if (f.lifeline) out.push('ينقذه وقت الخطر');
-  if (f.cleanse) out.push('يفك شل الحركة');
-  if ((s.lifesteal || 0) + (s.omnivamp || 0) > 0) out.push('يعالج من الضرر');
-  if (s.hsp) out.push('يقوي العلاج والدروع');
-  if (f.antiheal) out.push('جروح خطيرة');
-  if (s.lethality) out.push('قتل سريع (اختراق)');
-  if (s.armorPenPct) out.push('اختراق دروع');
-  if (s.magicPen || s.magicPenPct) out.push('اختراق سحري');
-  if (f.maxHpDamage) out.push('ضرر بنسبة الصحة');
-  if ((s.crit || 0) >= 20) out.push('كريت');
-  if ((s.ap || 0) >= 80) out.push('ضرر سحري عالي');
-  if ((s.armor || 0) >= 40) out.push('دروع');
-  if ((s.mr || 0) >= 40) out.push('مقاومة سحرية');
-  if ((s.hp || 0) >= 350) out.push('صحة عالية');
-  if ((s.as || 0) >= 35) out.push('سرعة هجوم');
+  if (f.stasis) out.push(tx('يوقف الزمن (ما ينضرب)', 'Stasis (untargetable)'));
+  if (f.spellShield) out.push(tx('يصد أول مهارة', 'Blocks a spell'));
+  if (f.lifeline) out.push(tx('ينقذه وقت الخطر', 'Lifeline when low'));
+  if (f.cleanse) out.push(tx('يفك شل الحركة', 'Removes CC'));
+  if ((s.lifesteal || 0) + (s.omnivamp || 0) > 0) out.push(tx('يعالج من الضرر', 'Heals from damage'));
+  if (s.hsp) out.push(tx('يقوي العلاج والدروع', 'Stronger heals/shields'));
+  if (f.antiheal) out.push(tx('جروح خطيرة', 'Grievous Wounds'));
+  if (s.lethality) out.push(tx('قتل سريع (اختراق)', 'Burst (lethality)'));
+  if (s.armorPenPct) out.push(tx('اختراق دروع', 'Armor pen'));
+  if (s.magicPen || s.magicPenPct) out.push(tx('اختراق سحري', 'Magic pen'));
+  if (f.maxHpDamage) out.push(tx('ضرر بنسبة الصحة', '%HP damage'));
+  if ((s.crit || 0) >= 20) out.push(tx('كريت', 'Crit'));
+  if ((s.ap || 0) >= 80) out.push(tx('ضرر سحري عالي', 'High AP'));
+  if ((s.armor || 0) >= 40) out.push(tx('دروع', 'Armor'));
+  if ((s.mr || 0) >= 40) out.push(tx('مقاومة سحرية', 'Magic resist'));
+  if ((s.hp || 0) >= 350) out.push(tx('صحة عالية', 'High health'));
+  if ((s.as || 0) >= 35) out.push(tx('سرعة هجوم', 'Attack speed'));
   return out.slice(0, 2);
 }
 
@@ -155,9 +156,9 @@ function enemyCards(dd, me, analyzed, myValue, myLevel, owned) {
     const value = itemsValue(dd, e.items);
     const diff = myValue - value;
     let status;
-    if (diff >= 800 && myLevel >= (e.level || 0)) status = { t: 'أقوى منه: اضغط عليه', c: 'good' };
-    else if (diff <= -1200 || (e.level || 0) >= myLevel + 2) status = { t: 'أقوى منك: لا تقاتله لحالك', c: 'bad' };
-    else status = { t: 'متقاربين: انتبه', c: 'mid' };
+    if (diff >= 800 && myLevel >= (e.level || 0)) status = { t: tx('أقوى منه: اضغط عليه', 'Stronger: pressure them'), c: 'good' };
+    else if (diff <= -1200 || (e.level || 0) >= myLevel + 2) status = { t: tx('أقوى منك: لا تقاتله لحالك', 'Stronger than you: don\'t fight alone'), c: 'bad' };
+    else status = { t: tx('متقاربين: انتبه', 'Even: careful'), c: 'mid' };
     return {
       champion: { key: e.champion.key, name: e.champion.name, image: e.champion.image },
       level: e.level || 0,
@@ -195,9 +196,9 @@ function coreSteps(dd, plan, ownedList, gold) {
   const owned = new Set(ownedList.map((i) => dd.canonicalId(i)));
   const hasBoots = [...owned].some((id) => dd.isBoots(id));
   const order = [];
-  if (plan.core[0]) order.push({ id: plan.core[0], slot: 'أول غرض أساسي' });
-  if (plan.boots) order.push({ id: plan.boots, slot: 'الحذاء', boots: true });
-  plan.core.slice(1).forEach((id, i) => order.push({ id, slot: i === 0 ? 'ثاني غرض أساسي' : 'ثالث غرض أساسي' }));
+  if (plan.core[0]) order.push({ id: plan.core[0], slot: tx('أول غرض أساسي', 'First core item') });
+  if (plan.boots) order.push({ id: plan.boots, slot: tx('الحذاء', 'Boots'), boots: true });
+  plan.core.slice(1).forEach((id, i) => order.push({ id, slot: i === 0 ? tx('ثاني غرض أساسي', 'Second core item') : tx('ثالث غرض أساسي', 'Third core item') }));
   let nextFound = false;
   return order.map((o) => {
     const done = o.boots ? hasBoots : owned.has(o.id);
@@ -244,8 +245,8 @@ function situational(dd, plan, rec, ownedList, gold, analyzed, limit = 5) {
     if (!it || !dd.isLegendary(r.id)) continue;
     if (it.passives.some((x) => used.has(x))) continue;
     it.passives.forEach((x) => used.add(x));
-    const tag = r.critical ? { t: 'مهم جدًا', c: 'crit' } : r.important ? { t: 'مهم', c: 'imp' } : r.popular ? { t: plan.statsBased ? 'يبنونه على البطل' : 'يناسب البطل', c: 'low' } : { t: 'مفيد', c: 'low' };
-    const reason = r.reasons[0] || (plan.statsBased ? 'من الأغراض اللي يبنيها اللاعبين على البطل بعد البِلد الأساسي' : 'يناسب البطل بعد البِلد الأساسي');
+    const tag = r.critical ? { t: tx('مهم جدًا', 'Very important'), c: 'crit' } : r.important ? { t: tx('مهم', 'Important'), c: 'imp' } : r.popular ? { t: plan.statsBased ? tx('يبنونه على البطل', 'Popular on champion') : tx('يناسب البطل', 'Fits champion'), c: 'low' } : { t: tx('مفيد', 'Useful'), c: 'low' };
+    const reason = r.reasons[0] || (plan.statsBased ? tx('من الأغراض اللي يبنيها اللاعبين على البطل بعد البِلد الأساسي', 'Built by players on this champion after the core') : tx('يناسب البطل بعد البِلد الأساسي', 'Fits the champion after the core'));
     out.push(entry(dd, r.id, ownedList, gold, { tag, reason, reasons: r.reasons, threats: r.threats || [], popular: r.popular, against: vs(r.against), critical: r.critical, important: r.important }));
     if (out.length >= limit) break;
   }
@@ -281,7 +282,7 @@ const RUSHABLE = ['healing', 'shielding', 'cc'];
 /** One shopping order: the core first, then the situational items. */
 function buyPriority(core, sit, limit = 6) {
   const list = [];
-  for (const c of core) if (!c.done) list.push({ ...c, tag: { t: c.slot, c: c.boots ? 'boots' : 'core' }, reason: c.boots ? 'من البِلد الأساسي' : 'البِلد الأساسي للبطل: لا تغيّره', against: [] });
+  for (const c of core) if (!c.done) list.push({ ...c, tag: { t: c.slot, c: c.boots ? 'boots' : 'core' }, reason: c.boots ? tx('من البِلد الأساسي', 'Part of the core build') : tx('البِلد الأساسي للبطل: لا تغيّره', 'Champion\'s core build: keep it'), against: [] });
   for (const s of sit) list.push(s);
   return list.slice(0, limit);
 }
@@ -298,14 +299,14 @@ function swaps(dd, rec, ownedList, weights, gameMinutes) {
   // Full inventory: starter items make room first.
   if (real.length >= 6) {
     const starter = real.map((id) => dd.items[id]).find((it) => it.kind === 'starter');
-    if (starter) out.push({ sell: { id: starter.id, name: starter.name, image: starter.image }, buy: null, reason: 'مخزونك ممتلئ: بيع غرض البداية وافسح مكان لغرض أقوى' });
+    if (starter) out.push({ sell: { id: starter.id, name: starter.name, image: starter.image }, buy: null, reason: tx('مخزونك ممتلئ: بيع غرض البداية وافسح مكان لغرض أقوى', 'Inventory full: sell the starter item to make room') });
   }
   // Six finished items late in the game: trade the weakest for a very important counter.
   const legendaries = real.filter((id) => dd.isLegendary(id));
   const crit = rec.items.find((c) => c.critical);
   if (legendaries.length >= 6 && crit && gameMinutes >= 25) {
     const weakest = legendaries.map((id) => ({ it: dd.item(id), f: fit(dd.item(id), weights) })).sort((a, b) => a.f - b.f)[0];
-    if (weakest) out.push({ sell: { id: weakest.it.id, name: weakest.it.name, image: weakest.it.image }, buy: { id: crit.id, name: crit.name, image: crit.image }, reason: `${crit.name} مهم جدًا ضد ${crit.against.join('، ')}` });
+    if (weakest) out.push({ sell: { id: weakest.it.id, name: weakest.it.name, image: weakest.it.image }, buy: { id: crit.id, name: crit.name, image: crit.image }, reason: tx(`${crit.name} مهم جدًا ضد ${joinList(crit.against)}`, `${crit.name} is very important vs ${joinList(crit.against)}`) });
   }
   return out;
 }

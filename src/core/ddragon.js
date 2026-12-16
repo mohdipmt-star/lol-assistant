@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('./i18n');
 // Official static game data from Riot's Data Dragon: items, champions, runes and
 // summoner spells, in Arabic for display and English for analysis.
 const { getJson } = require('./http');
@@ -135,7 +136,7 @@ class DataDragon {
       version = versions[0];
     } catch (e) {
       const cached = this.store.read('ddragon-cache.json');
-      if (!cached) throw new Error('تعذر تحميل بيانات اللعبة من Riot. تأكد من اتصال الإنترنت.');
+      if (!cached) throw new Error(tx('تعذر تحميل بيانات اللعبة من Riot. تأكد من اتصال الإنترنت.', 'Could not load game data from Riot. Check your internet connection.'));
       this.log('offline: using cached game data ' + cached.version);
       this._build(cached);
       return;
@@ -186,6 +187,10 @@ class DataDragon {
         aram: !!it.maps['12'],
         text: stripTags((arItems[id] && arItems[id].description) || it.description),
         ...explain((arItems[id] && arItems[id].description) || it.description),
+        tr: {
+          ar: { name: (arItems[id] && arItems[id].name) || it.name, ...explain((arItems[id] && arItems[id].description) || it.description) },
+          en: { name: it.name, ...explain(it.description) },
+        },
         image: `${DD}/cdn/${raw.version}/img/item/${id}.png`,
       };
     }
@@ -210,6 +215,7 @@ class DataDragon {
         key: Number(c.key),
         name: (arChamps[cid] && arChamps[cid].name) || c.name,
         nameEn: c.name,
+        tr: { ar: { name: (arChamps[cid] && arChamps[cid].name) || c.name }, en: { name: c.name } },
         tags: c.tags,
         info: c.info,
         range: c.stats.attackrange,
@@ -232,6 +238,7 @@ class DataDragon {
       this.runeStyles[style.id] = {
         id: style.id,
         name: runeNamesAr[style.id] || style.name,
+        tr: { ar: { name: runeNamesAr[style.id] || style.name }, en: { name: style.name } },
         icon: `${DD}/cdn/img/${style.icon}`,
         slots: style.slots.map((s) => s.runes.map((r) => r.id)),
       };
@@ -240,6 +247,7 @@ class DataDragon {
           this.runes[r.id] = {
             id: r.id, style: style.id, slot: slotIndex,
             name: runeNamesAr[r.id] || r.name, nameEn: r.name,
+            tr: { ar: { name: runeNamesAr[r.id] || r.name }, en: { name: r.name } },
             icon: `${DD}/cdn/img/${r.icon}`,
           };
         }
@@ -255,10 +263,21 @@ class DataDragon {
         sr: s.modes.includes('CLASSIC'),
         aram: s.modes.includes('ARAM'),
         name: (arSumm[sid] && arSumm[sid].name) || s.name,
+        tr: { ar: { name: (arSumm[sid] && arSumm[sid].name) || s.name }, en: { name: s.name } },
         image: `${DD}/cdn/${raw.version}/img/spell/${s.image.full}`,
       };
     }
     this.ready = true;
+    this.setLang(this.lang || 'ar');
+  }
+
+  /** Names and item texts in Arabic or English. */
+  setLang(lang) {
+    this.lang = lang === 'en' ? 'en' : 'ar';
+    if (!this.items) return;
+    for (const table of [this.items, this.champions, this.runes, this.runeStyles, this.spells]) {
+      for (const o of Object.values(table)) if (o.tr) Object.assign(o, o.tr[this.lang]);
+    }
   }
 
   item(id) { return this.items[this.canonicalId(id)] || this.items[id]; }

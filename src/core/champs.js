@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('./i18n');
 // Champion knowledge that Data Dragon does not give: the share of physical
 // damage a champion deals, and who heals, shields or locks enemies down.
 // Keys are Data Dragon champion ids in lower case.
@@ -79,16 +80,16 @@ function cc(champ) { return CC[key(champ)] || 0; }
 
 // Archetypes decide which stats an item must give to fit the champion.
 const ARCHETYPES = {
-  marksman:   { label: 'رامي',           w: { ad: 1, as: 1, crit: 1, critDmg: 0.7, lifesteal: 0.5, armorPenPct: 0.7, lethality: 0.2, ms: 0.1, msPct: 0.3, haste: 0.2 } },
-  onhit:      { label: 'رامي ضربات',      w: { ad: 0.6, as: 1, ap: 0.6, crit: 0.4, lifesteal: 0.4, magicPenPct: 0.3, armorPenPct: 0.3, msPct: 0.3 } },
-  adassassin: { label: 'قاتل فيزيائي',    w: { ad: 1, lethality: 1, haste: 0.7, msPct: 0.4, armorPenPct: 0.4, hp: 0.1, omnivamp: 0.3 } },
-  apassassin: { label: 'قاتل سحري',       w: { ap: 1, magicPen: 1, magicPenPct: 0.8, haste: 0.6, msPct: 0.3, hp: 0.2, mana: 0.1 } },
-  mage:       { label: 'ساحر',            w: { ap: 1, haste: 0.8, magicPen: 0.7, magicPenPct: 0.8, mana: 0.4, hp: 0.25, msPct: 0.1 } },
-  battlemage: { label: 'ساحر قتالي',      w: { ap: 1, hp: 0.8, haste: 0.7, magicPenPct: 0.4, omnivamp: 0.4, armor: 0.2, mr: 0.2, mana: 0.2 } },
-  fighter:    { label: 'مقاتل',           w: { ad: 1, hp: 0.8, haste: 0.8, omnivamp: 0.5, lifesteal: 0.3, armor: 0.3, mr: 0.3, armorPenPct: 0.4, lethality: 0.3, as: 0.3, tenacity: 0.4 } },
-  tank:       { label: 'دبابة',           w: { hp: 1, armor: 1, mr: 1, haste: 0.7, hpRegen: 0.2, tenacity: 0.3, msPct: 0.2 } },
-  enchanter:  { label: 'داعم معزز',       w: { hsp: 1, manaRegen: 0.8, haste: 0.8, ap: 0.5, hp: 0.3, mana: 0.2, msPct: 0.3 } },
-  apsupport:  { label: 'داعم سحري',       w: { ap: 1, haste: 0.8, manaRegen: 0.6, magicPen: 0.6, hp: 0.3, mana: 0.3 } },
+  marksman:   { get label() { return tx('رامي', 'Marksman'); },           w: { ad: 1, as: 1, crit: 1, critDmg: 0.7, lifesteal: 0.5, armorPenPct: 0.7, lethality: 0.2, ms: 0.1, msPct: 0.3, haste: 0.2 } },
+  onhit:      { get label() { return tx('رامي ضربات', 'On-hit'); },      w: { ad: 0.6, as: 1, ap: 0.6, crit: 0.4, lifesteal: 0.4, magicPenPct: 0.3, armorPenPct: 0.3, msPct: 0.3 } },
+  adassassin: { get label() { return tx('قاتل فيزيائي', 'AD assassin'); },    w: { ad: 1, lethality: 1, haste: 0.7, msPct: 0.4, armorPenPct: 0.4, hp: 0.1, omnivamp: 0.3 } },
+  apassassin: { get label() { return tx('قاتل سحري', 'AP assassin'); },       w: { ap: 1, magicPen: 1, magicPenPct: 0.8, haste: 0.6, msPct: 0.3, hp: 0.2, mana: 0.1 } },
+  mage:       { get label() { return tx('ساحر', 'Mage'); },            w: { ap: 1, haste: 0.8, magicPen: 0.7, magicPenPct: 0.8, mana: 0.4, hp: 0.25, msPct: 0.1 } },
+  battlemage: { get label() { return tx('ساحر قتالي', 'Battlemage'); },      w: { ap: 1, hp: 0.8, haste: 0.7, magicPenPct: 0.4, omnivamp: 0.4, armor: 0.2, mr: 0.2, mana: 0.2 } },
+  fighter:    { get label() { return tx('مقاتل', 'Fighter'); },           w: { ad: 1, hp: 0.8, haste: 0.8, omnivamp: 0.5, lifesteal: 0.3, armor: 0.3, mr: 0.3, armorPenPct: 0.4, lethality: 0.3, as: 0.3, tenacity: 0.4 } },
+  tank:       { get label() { return tx('دبابة', 'Tank'); },           w: { hp: 1, armor: 1, mr: 1, haste: 0.7, hpRegen: 0.2, tenacity: 0.3, msPct: 0.2 } },
+  enchanter:  { get label() { return tx('داعم معزز', 'Enchanter'); },       w: { hsp: 1, manaRegen: 0.8, haste: 0.8, ap: 0.5, hp: 0.3, mana: 0.2, msPct: 0.3 } },
+  apsupport:  { get label() { return tx('داعم سحري', 'AP support'); },       w: { ap: 1, haste: 0.8, manaRegen: 0.6, magicPen: 0.6, hp: 0.3, mana: 0.3 } },
 };
 
 const ONHIT = new Set(['kogmaw', 'varus', 'kayle', 'vayne', 'kalista', 'twitch', 'kaisa', 'belveth', 'masteryi', 'gwen', 'shaco', 'jax', 'yunara']);

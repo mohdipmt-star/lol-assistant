@@ -1,4 +1,5 @@
 'use strict';
+const { tx, joinList, andJoin } = require('./i18n');
 // In-game alerts: what changed since the last look, worth telling you about.
 // Each alert fires once (by key) so the screen is not flooded.
 
@@ -50,13 +51,13 @@ class Alerts {
       if (!c.critical) continue;
       // The core build stays first: before it is done, only the cheap part is bought.
       const rush = sh && sh.rush && sh.rush.forItem.id === c.id ? sh.rush : null;
-      const when = !sh || sh.coreDone ? '' : rush ? ` · اشترِ ${rush.name} الحين وكمّله بعد البِلد الأساسي` : ' · بعد البِلد الأساسي';
-      this.push(`crit:${c.id}`, 'critical', `مهم جدًا: ${c.name}`, `ضد ${c.against.join('، ')}: ${c.reasons[0]}${when}`, c.image);
+      const when = !sh || sh.coreDone ? '' : rush ? tx(` · اشترِ ${rush.name} الحين وكمّله بعد البِلد الأساسي`, ` · buy ${rush.name} now and finish it after the core build`) : tx(' · بعد البِلد الأساسي', ' · after the core build');
+      this.push(`crit:${c.id}`, 'critical', tx(`مهم جدًا: ${c.name}`, `Very important: ${c.name}`), tx(`ضد ${joinList(c.against)}: ${c.reasons[0]}${when}`, `vs ${joinList(c.against)}: ${c.reasons[0]}${when}`), c.image);
     }
 
     // You can afford your next item.
     if (snapshot.afford && prev.afford !== snapshot.afford) {
-      this.push(`afford:${snapshot.afford}:${g.me.items.length}`, 'good', `معك ذهب يكفي: ${next.name}`, engine.mode === 'aram' ? 'اشترِه أول ما تموت أو ترجع للقاعدة' : 'ارجع واشترِه', next.image);
+      this.push(`afford:${snapshot.afford}:${g.me.items.length}`, 'good', tx(`معك ذهب يكفي: ${next.name}`, `You can afford: ${next.name}`), engine.mode === 'aram' ? tx('اشترِه أول ما تموت أو ترجع للقاعدة', 'Buy it when you die or go back to base') : tx('ارجع واشترِه', 'Go back and buy it'), next.image);
     }
 
     // Dead with gold: shopping time.
@@ -64,7 +65,7 @@ class Alerts {
       this.deaths += 1;
       if (g.gold >= 400 && next) {
         const buy = next.purchase && (next.purchase.complete ? next : next.purchase.buyNow);
-        if (buy) this.push(`dead:${this.deaths}`, 'info', `وقت التسوق: ${buy.name}`, `معك ${g.gold} ذهب`, buy.image);
+        if (buy) this.push(`dead:${this.deaths}`, 'info', tx(`وقت التسوق: ${buy.name}`, `Shopping time: ${buy.name}`), tx(`معك ${g.gold} ذهب`, `You have ${g.gold} gold`), buy.image);
       }
     }
 
@@ -77,16 +78,16 @@ class Alerts {
         if (before.items.includes(id) || !dd.isLegendary(id)) continue;
         const it = dd.item(id);
         const danger = e.threat >= 0.55;
-        this.push(`eitem:${e.champion.key}:${id}`, danger ? 'warn' : 'info', `${e.champion.name} كمّل ${it.name}`, danger ? 'صار أقوى، انتبه منه' : '', it.image);
+        this.push(`eitem:${e.champion.key}:${id}`, danger ? 'warn' : 'info', tx(`${e.champion.name} كمّل ${it.name}`, `${e.champion.name} finished ${it.name}`), danger ? tx('صار أقوى، انتبه منه', 'Stronger now, careful') : '', it.image);
       }
       const lvl = e.level || 0;
       for (const L of [6, 11, 16]) {
         if (before.level < L && lvl >= L && (e.threat >= 0.5 || (g.me.position && e.position === g.me.position))) {
-          this.push(`elvl:${e.champion.key}:${L}`, 'warn', `${e.champion.name} وصل لفل ${L}`, L === 6 ? 'الألتي حقه جاهز' : 'الألتي صار أقوى', e.champion.image);
+          this.push(`elvl:${e.champion.key}:${L}`, 'warn', tx(`${e.champion.name} وصل لفل ${L}`, `${e.champion.name} reached level ${L}`), L === 6 ? tx('الألتي حقه جاهز', 'Ultimate is ready') : tx('الألتي صار أقوى', 'Ultimate is stronger'), e.champion.image);
         }
       }
       if (e.threat >= 0.8 && before.threat < 0.8) {
-        this.push(`fed:${e.champion.key}:${Math.floor(e.kills / 4)}`, 'warn', `${e.champion.name} متفوق (${e.kills}/${e.deaths}/${e.assists})`, 'لا تقاتله لحالك', e.champion.image);
+        this.push(`fed:${e.champion.key}:${Math.floor(e.kills / 4)}`, 'warn', tx(`${e.champion.name} متفوق (${e.kills}/${e.deaths}/${e.assists})`, `${e.champion.name} is fed (${e.kills}/${e.deaths}/${e.assists})`), tx('لا تقاتله لحالك', "Don't fight them alone"), e.champion.image);
       }
     }
   }

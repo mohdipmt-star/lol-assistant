@@ -30,4 +30,17 @@ function nextSkill(order, levels, champLevel) {
   return null;
 }
 
-module.exports = { nextSkill, ultAllowed };
+/** The 18 level-ups in order, e.g. ['Q','W','E','Q',...], for the skill table. */
+function skillPath(order) {
+  const lv = { Q: 0, W: 0, E: 0, R: 0 };
+  const out = [];
+  for (let L = 1; L <= 18; L++) {
+    const ns = nextSkill(order, lv, L);
+    if (!ns) { out.push(null); continue; }
+    lv[ns.key] += 1;
+    out.push(ns.key);
+  }
+  return out;
+}
+
+module.exports = { nextSkill, ultAllowed, skillPath };

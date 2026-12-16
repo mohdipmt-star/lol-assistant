@@ -10,6 +10,20 @@ let overlay;
 let overlayEditing = false;
 let engine;
 
+// First run of the Windows build: a desktop shortcut with the app icon, made once.
+function desktopShortcut() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const fs = require('fs');
+  const mark = path.join(app.getPath('userData'), 'shortcut-made');
+  if (fs.existsSync(mark)) return;
+  try {
+    shell.writeShortcutLink(path.join(app.getPath('desktop'), 'LoL Assistant.lnk'), 'create', {
+      target: process.execPath, cwd: path.dirname(process.execPath), icon: process.execPath, iconIndex: 0, description: 'LoL Assistant',
+    });
+  } catch (_) { /* desktop not writable */ }
+  try { fs.writeFileSync(mark, new Date().toISOString()); } catch (_) { /* ignore */ }
+}
+
 // Transparent full-screen layer over the game: skill hints, alerts, next item.
 // Clicks go through it to the game. Needs the game in Borderless/Windowed mode.
 function createOverlay() {
@@ -30,7 +44,7 @@ let overlayTestUntil = 0;
 function updateOverlay(st) {
   if (!overlay || overlay.isDestroyed()) return;
   if (!st.active && Date.now() < overlayTestUntil) {
-    st = { ...st, active: true, test: true, alerts: engine.alerts.recent(10000), skill: { key: 'Q', name: 'Q', pointsLeft: 1, levels: { Q: 0, W: 0, E: 0, R: 0 } }, next: { name: 'الملاك الحارس', why: 'تجربة', purchase: { complete: true } }, gold: 3200 };
+    st = { ...st, active: true, test: true, alerts: engine.alerts.recent(10000), skill: { key: 'Q', name: 'Q', pointsLeft: 1, levels: { Q: 0, W: 0, E: 0, R: 0 } }, next: { name: engine.dd.items[3026] ? engine.dd.items[3026].name : 'Guardian Angel', why: '', purchase: { complete: true } }, gold: 3200 };
   }
   overlay.webContents.send('overlay', { ...st, editing: overlayEditing });
   const show = engine.settings.overlay && (st.active || overlayEditing);
@@ -50,12 +64,13 @@ function setOverlayEditing(on) {
 function createWindow() {
   const s = engine.settings;
   win = new BrowserWindow({
-    width: s.compact ? 380 : 1100,
-    height: s.compact ? 560 : 760,
+    width: s.compact ? 380 : 1320,
+    height: s.compact ? 560 : 820,
     minWidth: 340,
     minHeight: 420,
-    title: 'مساعد LoL',
-    backgroundColor: '#0b0f17',
+    title: 'LoL Assistant',
+    icon: path.join(__dirname, 'src', 'ui', 'icon.png'),
+    backgroundColor: '#0b0d12',
     alwaysOnTop: !!s.alwaysOnTop,
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -85,6 +100,7 @@ app.whenReady().then(() => {
   createWindow();
   createOverlay();
   engine.start();
+  desktopShortcut();
 
   // Hotkeys: show/hide, compact mode, click-through (so the game gets your clicks).
   globalShortcut.register('Control+Shift+L', () => { if (win.isVisible()) win.hide(); else win.showInactive(); });
@@ -115,7 +131,8 @@ app.whenReady().then(() => {
   ipcMain.handle('overlayTest', () => {
     // Show sample hints for 10 seconds, to check positions without a game.
     overlayTestUntil = Date.now() + 10000;
-    engine.alerts.push(`test:${Date.now()}`, 'critical', 'مهم جدًا: الملاك الحارس', 'ضد زيد و كايتلين (تنبيه تجريبي)', null);
+    const en = engine.settings.lang === 'en';
+    engine.alerts.push(`test:${Date.now()}`, 'critical', en ? 'Very important: Guardian Angel' : 'مهم جدًا: الملاك الحارس', en ? 'vs Zed and Caitlyn (test alert)' : 'ضد زيد و كايتلين (تنبيه تجريبي)', null);
     updateOverlay(engine.overlayState());
     return true;
   });
@@ -140,7 +157,7 @@ app.whenReady().then(() => {
 });
 
 function sanitize(p) {
-  const allowed = ['apiKey', 'platform', 'platforms', 'collectStats', 'statsAram', 'autoAccept', 'autoRunes', 'autoItemSet', 'autoSpells', 'installPath', 'alwaysOnTop', 'opacity', 'compact', 'clickThrough', 'updateRepo',
+  const allowed = ['apiKey', 'platform', 'platforms', 'collectStats', 'statsAram', 'lang', 'autoAccept', 'autoRunes', 'autoItemSet', 'autoSpells', 'installPath', 'alwaysOnTop', 'opacity', 'compact', 'clickThrough', 'updateRepo',
     'overlay', 'overlaySkill', 'overlayAlerts', 'overlayPanel', 'alertSound', 'overlayScale'];
   const out = {};
   for (const k of allowed) if (p && p[k] !== undefined) out[k] = p[k];

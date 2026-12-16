@@ -1,4 +1,5 @@
 'use strict';
+const { tx, joinList, andJoin, bi, setLang } = require('./i18n');
 // Ties everything together: watches the client and the game, works out builds
 // and counters, and sends one state object to the window.
 const { EventEmitter } = require('events');
@@ -8,7 +9,7 @@ const live = require('./liveclient');
 const { RiotApi, PLATFORM_NAMES } = require('./riotapi');
 const { StatsDb, Crawler } = require('./stats');
 const { allStyles, purchasePlan, purchaseOrder, STYLES, STYLE_INFO } = require('./build');
-const { nextSkill } = require('./skills');
+const { nextSkill, skillPath } = require('./skills');
 const { Alerts } = require('./alerts');
 const counter = require('./counter');
 const shop = require('./shop');
@@ -30,6 +31,7 @@ const DEFAULT_SETTINGS = {
   compact: false,
   clickThrough: false,
   playstyle: 'balanced',
+  lang: 'ar',
   statsAram: true,
   overlay: true,
   overlaySkill: true,
@@ -46,7 +48,7 @@ const CLIENT_REGIONS = {
   SG2: 'sg2', TW2: 'tw2', VN2: 'vn2', PH2: 'ph2', TH2: 'th2',
 };
 
-const ROLE_NAMES = { TOP: 'توب', JUNGLE: 'جنقل', MIDDLE: 'ميد', BOTTOM: 'بوت', UTILITY: 'سبورت', ARAM: 'ARAM' };
+const ROLE_NAMES = bi({ TOP: ['توب', 'Top'], JUNGLE: ['جنقل', 'Jungle'], MIDDLE: ['ميد', 'Mid'], BOTTOM: ['بوت', 'Bot'], UTILITY: ['سبورت', 'Support'], ARAM: ['ARAM', 'ARAM'] });
 
 class Engine extends EventEmitter {
   constructor(store) {
@@ -69,6 +71,7 @@ class Engine extends EventEmitter {
     this.alerts = new Alerts();
     this.lastLive = 0;
     this.mode = 'sr';
+    setLang(this.settings.lang);
   }
 
   /** Switch the shop and statistics between Summoner's Rift and ARAM. */
@@ -91,6 +94,7 @@ class Engine extends EventEmitter {
   async start() {
     try {
       await this.dd.load();
+      this.dd.setLang(this.settings.lang);
       this.state.patch = this.dd.version;
       this.state.status = 'ready';
     } catch (e) {
@@ -181,10 +185,11 @@ class Engine extends EventEmitter {
     const allies = (s.myTeam || []).filter((p) => p !== meCell).map((p) => p.championId || p.championPickIntent).filter(Boolean).map((k) => this.dd.champion(k)).filter(Boolean);
     const locked = !!meCell.championId;
     this.state.champSelect = {
-      role, roleName: ROLE_NAMES[role] || 'غير محدد', locked,
+      role, roleName: ROLE_NAMES[role] || tx('غير محدد', 'Any'), locked,
       allies: allies.map(champView),
       enemies: enemies.map(champView),
       enemyAnalysis: enemies.length ? this.compAnalysis(enemies) : null,
+      allyAnalysis: this.compAnalysis([...allies, ...(this.dd.champion(champKey || 0) ? [this.dd.champion(champKey)] : [])].filter(Boolean)),
       mode: this.mode,
       bench: aram ? this.benchView(s, champKey, allies) : null,
     };
@@ -200,7 +205,8 @@ class Engine extends EventEmitter {
     if (page && !page.ours) this.lastClientPage = page.keystone;
     const custom = this.customRunes && !this.customRunes.ours ? this.customRunes : null;
     const key = `${champKey}:${role}:${custom ? custom.keystone : ''}`;
-    if (!this.state.build || this.state.build.key !== key) {
+    if (!this.state.build || this.state.build.key !== key || this.forceRebuild) {
+      this.forceRebuild = false;
       const riotRunes = await this.lcu.recommendedRunes(champKey, role).catch(() => null);
       this.state.build = this.makeBuild(champion, role, riotRunes, custom);
       this.state.build.key = key;
@@ -243,11 +249,11 @@ class Engine extends EventEmitter {
     const archs = allies.map((c) => champs.archetypeFor(c, 'ARAM'));
     const has = (...a) => archs.some((x) => a.includes(x));
     const ad = allies.filter((c) => champs.adShare(c) >= 0.5).length;
-    if (arch === 'tank' && !has('tank')) return { bonus: 0.04, text: 'فريقك ما فيه دبابة' };
-    if (['enchanter', 'apsupport'].includes(arch) && !has('enchanter', 'apsupport')) return { bonus: 0.02, text: 'فريقك ما فيه داعم' };
-    if (['mage', 'battlemage', 'apassassin'].includes(arch) && ad >= 3) return { bonus: 0.03, text: 'فريقك ضرره فيزيائي: يحتاج ضرر سحري' };
-    if (['marksman', 'fighter', 'adassassin', 'onhit'].includes(arch) && allies.length - ad >= 3) return { bonus: 0.03, text: 'فريقك ضرره سحري: يحتاج ضرر فيزيائي' };
-    if (arch === 'mage' && !has('mage')) return { bonus: 0.01, text: 'ضرر من بعيد مفيد في ARAM' };
+    if (arch === 'tank' && !has('tank')) return { bonus: 0.04, text: tx('فريقك ما فيه دبابة', 'Your team has no tank') };
+    if (['enchanter', 'apsupport'].includes(arch) && !has('enchanter', 'apsupport')) return { bonus: 0.02, text: tx('فريقك ما فيه داعم', 'Your team has no support') };
+    if (['mage', 'battlemage', 'apassassin'].includes(arch) && ad >= 3) return { bonus: 0.03, text: tx('فريقك ضرره فيزيائي: يحتاج ضرر سحري', 'Team is all physical: needs magic damage') };
+    if (['marksman', 'fighter', 'adassassin', 'onhit'].includes(arch) && allies.length - ad >= 3) return { bonus: 0.03, text: tx('فريقك ضرره سحري: يحتاج ضرر فيزيائي', 'Team is all magic: needs physical damage') };
+    if (arch === 'mage' && !has('mage')) return { bonus: 0.01, text: tx('ضرر من بعيد مفيد في ARAM', 'Ranged damage is strong in ARAM') };
     return { bonus: 0, text: '' };
   }
 
@@ -278,6 +284,7 @@ class Engine extends EventEmitter {
     for (const b of Object.values(builds)) {
       b.key = `${champion.key}:${role}`;
       b.mode = this.mode;
+      b.skillPath = skillPath(b.skillOrder);
       b.customRunes = !!customRunes;
       b.roleName = ROLE_NAMES[role] || '';
       b.plan = purchasePlan(b);
@@ -298,21 +305,21 @@ class Engine extends EventEmitter {
     if (chosen !== 'auto') { this.autoReason = null; return STYLES[chosen] ? chosen : 'balanced'; }
     const g = this.state.game;
     if (g && g.active && g.teamGold) {
-      if (g.teamGold.diff <= -2500) { this.autoReason = 'فريقك متأخر بالذهب: دفاعي'; return 'defensive'; }
-      if (g.teamGold.diff >= 2500) { this.autoReason = 'فريقك متقدم بالذهب: هجومي'; return 'aggressive'; }
+      if (g.teamGold.diff <= -2500) { this.autoReason = tx('فريقك متأخر بالذهب: دفاعي', 'Your team is behind in gold: defensive'); return 'defensive'; }
+      if (g.teamGold.diff >= 2500) { this.autoReason = tx('فريقك متقدم بالذهب: هجومي', 'Your team is ahead in gold: aggressive'); return 'aggressive'; }
     }
     const a = this.state.champSelect && this.state.champSelect.enemyAnalysis;
     if (a) {
-      if (a.assassins.length >= 2 || a.cc >= 70) { this.autoReason = 'العدو فيه قتلة أو شل حركة كثير: دفاعي'; return 'defensive'; }
-      if (a.healing >= 55 || a.tanks === 0) { this.autoReason = 'العدو هش أو يعتمد على العلاج: هجومي'; return 'aggressive'; }
+      if (a.assassins.length >= 2 || a.cc >= 70) { this.autoReason = tx('العدو فيه قتلة أو شل حركة كثير: دفاعي', 'Enemy has assassins or lots of CC: defensive'); return 'defensive'; }
+      if (a.healing >= 55 || a.tanks === 0) { this.autoReason = tx('العدو هش أو يعتمد على العلاج: هجومي', 'Enemy is squishy or relies on healing: aggressive'); return 'aggressive'; }
     }
-    this.autoReason = 'ما فيه سبب للتغيير: الأشهر';
+    this.autoReason = tx('ما فيه سبب للتغيير: الأشهر', 'No reason to change: standard');
     return 'balanced';
   }
 
   /** Switch between aggressive / balanced / defensive. */
   async setStyle(style) {
-    if (!STYLES[style] && style !== 'auto') throw new Error('أسلوب غير معروف');
+    if (!STYLES[style] && style !== 'auto') throw new Error(tx('أسلوب غير معروف', 'Unknown style'));
     this.settings.playstyle = style;
     this.saveSettings();
     // Choosing a style here means using its runes again, not your own page.
@@ -341,7 +348,7 @@ class Engine extends EventEmitter {
 
   async importRunes() {
     const b = this.state.build;
-    if (!b || !b.runes) throw new Error('لا توجد رونات');
+    if (!b || !b.runes) throw new Error(tx('لا توجد رونات', 'No runes'));
     await this.lcu.setRunes(b.runes.raw, b.champion.name);
     this.log('runes imported');
     return true;
@@ -350,11 +357,11 @@ class Engine extends EventEmitter {
   async importItemSet() {
     const b = this.state.build;
     const s = this.state.client.summoner;
-    if (!b || !s) throw new Error('العميل غير متصل');
+    if (!b || !s) throw new Error(tx('العميل غير متصل', 'Client not connected'));
     const blocks = [
-      { type: 'البداية', items: b.starter.items.map((i) => i.id) },
-      { type: 'البناء الأساسي بالترتيب', items: [b.boots && b.boots.id, ...b.core.map((i) => i.id)].filter(Boolean) },
-      { type: 'أغراض حسب الحاجة', items: b.situational.map((i) => i.id) },
+      { type: tx('البداية', 'Starting items'), items: b.starter.items.map((i) => i.id) },
+      { type: tx('البناء الأساسي بالترتيب', 'Core build in order'), items: [b.boots && b.boots.id, ...b.core.map((i) => i.id)].filter(Boolean) },
+      { type: tx('أغراض حسب الحاجة', 'Situational items'), items: b.situational.map((i) => i.id) },
     ];
     await this.lcu.setItemSet(s.id, b.champion.key, b.champion.name + (b.role === 'ARAM' ? ' ARAM' : ''), blocks, b.role === 'ARAM' ? 12 : 11);
     this.log('item set imported');
@@ -363,7 +370,7 @@ class Engine extends EventEmitter {
 
   async setSpells() {
     const b = this.state.build;
-    if (!b || !b.spells) throw new Error('لا توجد تعويذات');
+    if (!b || !b.spells) throw new Error(tx('لا توجد تعويذات', 'No summoner spells'));
     await this.lcu.setSpells(b.spells.ids[0], b.spells.ids[1]);
     return true;
   }
@@ -379,7 +386,7 @@ class Engine extends EventEmitter {
         const v = t.vs[itemId];
         if (v && v.delta > 0.01) {
           bonus += Math.min(0.25, v.delta * 4);
-          if (!text) text = `إحصائيًا يرفع الفوز ${(v.delta * 100).toFixed(1)}% ضد ${t.name}`;
+          if (!text) text = tx(`إحصائيًا يرفع الفوز ${(v.delta * 100).toFixed(1)}% ضد ${t.name}`, `Stats: +${(v.delta * 100).toFixed(1)}% win rate vs ${t.name}`);
         }
       }
       return bonus ? { bonus, text } : null;
@@ -421,10 +428,11 @@ class Engine extends EventEmitter {
     const liveKs = g.runes && g.runes.keystone;
     const buildKs = this.state.build && this.state.build.runes && this.state.build.runes.perks[0] && this.state.build.runes.perks[0].id;
     const runesDiffer = liveKs && buildKs !== liveKs && !this.liveRunesUsed;
-    if (modeChanged || runesDiffer || !this.state.build || this.state.build.champion.key !== g.me.champion.key || this.state.build.mode !== this.mode) {
+    if (this.forceRebuild || modeChanged || runesDiffer || !this.state.build || this.state.build.champion.key !== g.me.champion.key || this.state.build.mode !== this.mode) {
       const keepStats = this.state.build && this.state.build.champion.key === g.me.champion.key;
       this.state.build = this.makeBuild(g.me.champion, role, null, liveKs && (runesDiffer || !keepStats) ? g.runes : null);
       if (liveKs) this.liveRunesUsed = true;
+      this.forceRebuild = false;
     }
     const minutes = g.gameTime / 60;
     // Auto style can change during the game as the gold difference moves.
@@ -500,7 +508,7 @@ class Engine extends EventEmitter {
   /** Next item to aim for: the core build in its order, then the best situational item. */
   nextTarget(sh) {
     const c = sh.core.find((x) => !x.done);
-    if (c) return { id: c.id, name: c.name, image: c.image, why: `${c.slot} من البِلد الأساسي` };
+    if (c) return { id: c.id, name: c.name, image: c.image, why: tx(`${c.slot} من البِلد الأساسي`, `${c.slot} of the core build`) };
     const s = sh.situational[0];
     if (s) return { id: s.id, name: s.name, image: s.image, why: s.reason };
     return null;
@@ -565,8 +573,8 @@ class Engine extends EventEmitter {
       tips: [],
     };
     for (const s of summary.suggested) {
-      if (s.boughtAt === null) summary.tips.push(`ما اشتريت ${s.name} مع أنه انقترح بالدقيقة ${Math.floor(s.t / 60)}: ${s.reason}`);
-      else if (s.boughtAt - s.t > 480) summary.tips.push(`اشتريت ${s.name} متأخر ${Math.round((s.boughtAt - s.t) / 60)} دقائق بعد الاقتراح`);
+      if (s.boughtAt === null) summary.tips.push(tx(`ما اشتريت ${s.name} مع أنه انقترح بالدقيقة ${Math.floor(s.t / 60)}: ${s.reason}`, `You did not buy ${s.name}, suggested at minute ${Math.floor(s.t / 60)}: ${s.reason}`));
+      else if (s.boughtAt - s.t > 480) summary.tips.push(tx(`اشتريت ${s.name} متأخر ${Math.round((s.boughtAt - s.t) / 60)} دقائق بعد الاقتراح`, `You bought ${s.name} ${Math.round((s.boughtAt - s.t) / 60)} minutes after it was suggested`));
     }
     this.history.unshift(summary);
     this.history = this.history.slice(0, 50);
@@ -581,6 +589,7 @@ class Engine extends EventEmitter {
     const before = { ...this.settings };
     Object.assign(this.settings, patch);
     if (patch.platform) this.settings.platformLocked = true;
+    if (patch.lang && patch.lang !== before.lang) this.changeLang(patch.lang);
     this.saveSettings();
     if (this.crawler) {
       if (!this.settings.collectStats) this.crawler.stop();
@@ -591,6 +600,16 @@ class Engine extends EventEmitter {
     }
     this.emitState();
     return this.settings;
+  }
+
+  /** Arabic / English: names, reasons and builds are made again in the new language. */
+  changeLang(lang) {
+    setLang(lang);
+    this.dd.setLang(lang);
+    const b = this.state.build;
+    const busy = this.state.client.phase === 'ChampSelect' || (this.state.game && this.state.game.active);
+    if (b && !busy) this.state.build = this.makeBuild(this.dd.champion(b.champion.key), b.role, null, null);
+    else this.forceRebuild = true;
   }
 
   throttledEmit() {
@@ -610,6 +629,7 @@ class Engine extends EventEmitter {
       gold: g && g.active ? g.gold : 0,
       critical: g && g.active ? g.counters.filter((c) => c.important).slice(0, 3) : [],
       style: STYLES[s.playstyle],
+      lang: s.lang === 'en' ? 'en' : 'ar',
     };
   }
 
@@ -631,8 +651,8 @@ class Engine extends EventEmitter {
         return [k, rest];
       }));
     }
-    s.styleNames = STYLES;
-    s.styleInfo = STYLE_INFO;
+    s.styleNames = { ...STYLES };
+    s.styleInfo = { ...STYLE_INFO };
     s.styleChoice = this.settings.playstyle;
     s.autoReason = this.autoReason || null;
     return {

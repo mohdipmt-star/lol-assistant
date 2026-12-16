@@ -1,4 +1,5 @@
 'use strict';
+const { tx, joinList, andJoin, bi } = require('./i18n');
 // Best build for a champion, merged from every source we have:
 //   1. real high-elo match statistics (Riot API, current patch)
 //   2. your own games on the champion
@@ -7,13 +8,13 @@
 const champs = require('./champs');
 const { weightsFor, weightsFromItems, blendWeights, fit } = require('./profile');
 
-const STYLES = { aggressive: 'هجومي', balanced: 'افتراضي', defensive: 'دفاعي' };
-const STYLE_INFO = {
-  auto: 'البرنامج يختار الأسلوب حسب فريق العدو وحالة المباراة',
-  balanced: 'الأشهر عند لاعبي الرانكات العالية: الأكثر استخدامًا والأكثر فوزًا',
-  aggressive: 'لما تكون متقدم أو الخصم ضعيف: ضرر أعلى ورونات تبدأ القتال',
-  defensive: 'لما تكون متأخر أو الخصم يقتلك بسرعة: تبي تعيش وتقاتل أطول',
-};
+const STYLES = bi({ aggressive: ['هجومي', 'Aggressive'], balanced: ['افتراضي', 'Standard'], defensive: ['دفاعي', 'Defensive'] });
+const STYLE_INFO = bi({
+  auto: ['البرنامج يختار الأسلوب حسب فريق العدو وحالة المباراة', 'Picks the style from the enemy team and the game state'],
+  balanced: ['الأشهر عند لاعبي الرانكات العالية: الأكثر استخدامًا والأكثر فوزًا', 'Most played by high-elo players: most used and most winning'],
+  aggressive: ['لما تكون متقدم أو الخصم ضعيف: ضرر أعلى ورونات تبدأ القتال', 'When ahead or the enemy is weak: more damage, runes that start fights'],
+  defensive: ['لما تكون متأخر أو الخصم يقتلك بسرعة: تبي تعيش وتقاتل أطول', 'When behind or bursted fast: survive and fight longer'],
+});
 
 // Starting items per archetype and style.
 const STARTERS = {
@@ -140,10 +141,10 @@ function runeStyleScore(page) {
   return s;
 }
 
-const SHARD_NAMES = {
-  5008: 'قوة تكيفية', 5005: 'سرعة هجوم', 5007: 'تسارع المهارات', 5010: 'سرعة حركة',
-  5001: 'صحة متزايدة', 5011: 'صحة', 5013: 'صلابة ومقاومة إبطاء',
-};
+const SHARD_NAMES = bi({
+  5008: ['قوة تكيفية', 'Adaptive Force'], 5005: ['سرعة هجوم', 'Attack Speed'], 5007: ['تسارع المهارات', 'Ability Haste'], 5010: ['سرعة حركة', 'Move Speed'],
+  5001: ['صحة متزايدة', 'Health Scaling'], 5011: ['صحة', 'Health'], 5013: ['صلابة ومقاومة إبطاء', 'Tenacity and Slow Resist'],
+});
 
 const SPELLS = { flash: 4, ignite: 14, tp: 12, heal: 7, exhaust: 3, smite: 11, barrier: 21, cleanse: 1, ghost: 6, mark: 32, clarity: 13 };
 
@@ -340,10 +341,10 @@ function bestBuild(dd, champion, role, { stats = null, personal = null, riotRune
   // Runes you picked yourself (in the client or in game) decide the build.
   if (customRunes) {
     runes = validRunes(dd, { ...customRunes, source: 'client' });
-    sources.push('البِلد مبني على الرونز اللي اخترتها أنت');
+    sources.push(tx('البِلد مبني على الرونز اللي اخترتها أنت', 'Build based on the runes you picked'));
   }
   if (statsUsable) {
-    sources.push(`إحصائيات ${stats.games} مباراة من الرانكات العالية (باتش ${stats.patch})`);
+    sources.push(tx(`إحصائيات ${stats.games} مباراة من الرانكات العالية (باتش ${stats.patch})`, `Stats from ${stats.games} high-elo games (patch ${stats.patch})`));
     confidence = stats.games >= 150 ? 'high' : stats.games >= 50 ? 'medium' : 'low';
     // Runes first: the core build is the one played with this rune page.
     const pages = (stats.runePages || []).map((pg) => validRunes(dd, pg)).filter(Boolean);
@@ -353,7 +354,7 @@ function bestBuild(dd, champion, role, { stats = null, personal = null, riotRune
     const ksTable = ks0 && stats.keystones && stats.keystones[ks0];
     const ksBuilds = ksTable && ksTable.builds.filter((x) => x.games >= 5);
     const build = ksBuilds && ksBuilds.length ? pickByStyle(ksBuilds, style === 'balanced' ? 'balanced' : style, (x) => offenseOf(dd, x.ids)) : pickByStyle(stats.builds, style, (x) => offenseOf(dd, x.ids));
-    if (ksBuilds && ksBuilds.length) sources.push(`البِلد الأساسي من اللاعبين اللي استخدموا نفس الرونز (${dd.runes[ks0] ? dd.runes[ks0].name : ''})`);
+    if (ksBuilds && ksBuilds.length) sources.push(tx(`البِلد الأساسي من اللاعبين اللي استخدموا نفس الرونز (${dd.runes[ks0] ? dd.runes[ks0].name : ''})`, `Core build from players using the same runes (${dd.runes[ks0] ? dd.runes[ks0].name : ''})`));
     if (build) {
       core = build.ids.slice();
       coreBuild = { games: build.games, winRate: build.winRate, pickRate: build.games / stats.games };
@@ -376,14 +377,14 @@ function bestBuild(dd, champion, role, { stats = null, personal = null, riotRune
 
   // Your own games: shown separately, and used when no global stats exist.
   if (personal && personal.games >= 3) {
-    sources.push(`مبارياتك على البطل: ${personal.games} (فوز ${Math.round(personal.winRate * 100)}%)`);
+    sources.push(tx(`مبارياتك على البطل: ${personal.games} (فوز ${Math.round(personal.winRate * 100)}%)`, `Your games on the champion: ${personal.games} (${Math.round(personal.winRate * 100)}% wins)`));
     if (!core.length && personal.core && personal.core.length && style === 'balanced') core = personal.core.map((c) => c.id);
   }
 
   // Riot's own page fits the default style; other styles use pages made for them.
   if (!runes && riotRunes && style === 'balanced') {
     runes = validRunes(dd, { ...riotRunes, source: 'riot' });
-    if (runes) sources.push('رونات Riot الرسمية المقترحة للبطل');
+    if (runes) sources.push(tx('رونات Riot الرسمية المقترحة للبطل', 'Riot\'s official recommended runes'));
   }
 
   // The runes are known before the items: the core has to fit them too.
@@ -395,7 +396,7 @@ function bestBuild(dd, champion, role, { stats = null, personal = null, riotRune
   if (core.length < 3) {
     const extra = pickItems(dd, weights, 3 - core.length, { exclude: core, damage });
     core = core.concat(extra);
-    if (!statsUsable) sources.push(`بناء محسوب من نوع البطل (${champs.ARCHETYPES[arch].label}) والرونز (${dd.runes[keystone] ? dd.runes[keystone].name : '-'}) وخصائص الأغراض`);
+    if (!statsUsable) sources.push(tx(`بناء محسوب من نوع البطل (${champs.ARCHETYPES[arch].label}) والرونز (${dd.runes[keystone] ? dd.runes[keystone].name : '-'}) وخصائص الأغراض`, `Build worked out from the champion type (${champs.ARCHETYPES[arch].label}), the runes (${dd.runes[keystone] ? dd.runes[keystone].name : '-'}) and item stats`));
   }
   // Defensive style: make sure the build has a real survival item early.
   if (style === 'defensive' && !statsUsable) {
@@ -419,7 +420,7 @@ function bestBuild(dd, champion, role, { stats = null, personal = null, riotRune
   if (!starter) starter = { items: role === 'ARAM' ? aramStarter(dd, core[0]) : role === 'JUNGLE' ? JUNGLE_STARTER : STARTERS[arch][style] };
   if (!spells) spells = { ids: defaultSpells(arch, role, style) };
   if (!skillOrder) skillOrder = DEFAULT_SKILLS;
-  if (style !== 'balanced') sources.push(`أسلوب ${STYLES[style]}: ${style === 'aggressive' ? 'ضرر أعلى ورونات تبدأ القتال' : 'صمود أعلى ورونات تحميك'}`);
+  if (style !== 'balanced') sources.push(tx(`أسلوب ${STYLES[style]}: ${style === 'aggressive' ? 'ضرر أعلى ورونات تبدأ القتال' : 'صمود أعلى ورونات تحميك'}`, `${STYLES[style]} style: ${style === 'aggressive' ? 'more damage, runes that start fights' : 'more survival, runes that protect you'}`));
 
   return {
     champion: { key: champion.key, id: champion.id, name: champion.name, image: champion.image },

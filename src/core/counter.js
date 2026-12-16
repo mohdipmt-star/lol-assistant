@@ -1,4 +1,5 @@
 'use strict';
+const { tx, joinList, andJoin } = require('./i18n');
 // Reads the enemy team (champions, items, score) and recommends the items
 // that answer their threats while still fitting your own champion.
 const champs = require('./champs');
@@ -85,83 +86,83 @@ function teamThreats(analyzed) {
 // Each threat: which item behaviour answers it, and the Arabic reason.
 const RULES = [
   {
-    id: 'healing', label: 'علاج قوي عند الأعداء',
+    id: 'healing', get label() { return tx('علاج قوي عند الأعداء', 'Heavy enemy healing'); },
     match: (it) => (it.flags.antiheal ? 1 : 0),
-    reason: (names) => `يقلل العلاج على ${names} (جروح خطيرة)`,
+    reason: (names) => tx(`يقلل العلاج على ${names} (جروح خطيرة)`, `Cuts healing on ${names} (Grievous Wounds)`),
     who: (e) => e.healing,
     min: 0.25,
   },
   {
-    id: 'shielding', label: 'دروع واقية كثيرة',
+    id: 'shielding', get label() { return tx('دروع واقية كثيرة', 'Many shields'); },
     match: (it) => (it.flags.shieldReaver ? 1 : 0),
-    reason: (names) => `يكسر الدروع الواقية عند ${names}`,
+    reason: (names) => tx(`يكسر الدروع الواقية عند ${names}`, `Breaks the shields of ${names}`),
     who: (e) => e.shielding,
     min: 0.35,
   },
   {
-    id: 'physical', label: 'ضرر فيزيائي عالي',
+    id: 'physical', get label() { return tx('ضرر فيزيائي عالي', 'High physical damage'); },
     match: (it) => clamp01((it.stats.armor || 0) / 55) + (it.flags.antiCrit ? 0.2 : 0) + (it.flags.antiAS ? 0.2 : 0),
-    reason: (names) => `يعطيك دروع ضد الضرر الفيزيائي من ${names}`,
+    reason: (names) => tx(`يعطيك دروع ضد الضرر الفيزيائي من ${names}`, `Armor against the physical damage of ${names}`),
     who: (e) => e.physical * (0.5 + e.threat),
     min: 0.55,
     scale: (t) => (t - 0.5) * 2,
   },
   {
-    id: 'magic', label: 'ضرر سحري عالي',
+    id: 'magic', get label() { return tx('ضرر سحري عالي', 'High magic damage'); },
     match: (it) => clamp01((it.stats.mr || 0) / 50) + (it.flags.magicShield ? 0.25 : 0) + (it.flags.spellShield ? 0.2 : 0),
-    reason: (names) => `يعطيك مقاومة سحرية ضد ${names}`,
+    reason: (names) => tx(`يعطيك مقاومة سحرية ضد ${names}`, `Magic resist against ${names}`),
     who: (e) => e.magic * (0.5 + e.threat),
     min: 0.55,
     scale: (t) => (t - 0.5) * 2,
   },
   {
-    id: 'crit', label: 'ضربات حرجة',
+    id: 'crit', get label() { return tx('ضربات حرجة', 'Critical strikes'); },
     match: (it) => (it.flags.antiCrit ? 1 : 0),
-    reason: (names) => `يقلل ضرر الضربات الحرجة من ${names}`,
+    reason: (names) => tx(`يقلل ضرر الضربات الحرجة من ${names}`, `Reduces critical strike damage from ${names}`),
     who: (e) => e.crit,
     min: 0.35,
   },
   {
-    id: 'attackSpeed', label: 'سرعة هجوم عالية',
+    id: 'attackSpeed', get label() { return tx('سرعة هجوم عالية', 'High attack speed'); },
     match: (it) => (it.flags.antiAS ? 1 : 0) + ((it.flags.antiheal && (it.stats.armor || 0) > 0) ? 0.5 : 0),
-    reason: (names) => `يبطئ هجمات ${names}`,
+    reason: (names) => tx(`يبطئ هجمات ${names}`, `Slows the attacks of ${names}`),
     who: (e) => e.attackSpeed,
     min: 0.45,
   },
   {
-    id: 'cc', label: 'شل حركة كثير',
+    id: 'cc', get label() { return tx('شل حركة كثير', 'Lots of crowd control'); },
     match: (it, me) => (it.flags.cleanse && champs.isSquishy(me.archetype) ? 1 : 0) + clamp01((it.stats.tenacity || 0) / 30),
-    reason: (names) => `يقلل أو يفك شل الحركة من ${names}`,
+    reason: (names) => tx(`يقلل أو يفك شل الحركة من ${names}`, `Reduces or removes crowd control from ${names}`),
     who: (e) => e.cc,
     min: 0.5,
   },
   {
-    id: 'burst', label: 'ضرر مفاجئ (قتلة)',
+    id: 'burst', get label() { return tx('ضرر مفاجئ (قتلة)', 'Burst damage (assassins)'); },
     match: (it) => (it.flags.stasis ? 1 : 0) + (it.flags.lifeline ? 0.7 : 0) + (it.flags.spellShield ? 0.6 : 0),
-    reason: (names) => `ينقذك من الضرر المفاجئ من ${names}`,
+    reason: (names) => tx(`ينقذك من الضرر المفاجئ من ${names}`, `Saves you from the burst of ${names}`),
     who: (e) => e.burst * (0.5 + e.threat),
     min: 0.4,
   },
   {
-    id: 'armorStack', label: 'دروع عالية عندهم',
+    id: 'armorStack', get label() { return tx('دروع عالية عندهم', 'They stack armor'); },
     forDamage: 'physical',
     match: (it) => clamp01((it.stats.armorPenPct || 0) / 30) + (it.flags.armorShred ? 0.8 : 0) + clamp01((it.stats.lethality || 0) / 25) * 0.4,
-    reason: (names) => `يخترق دروع ${names}`,
+    reason: (names) => tx(`يخترق دروع ${names}`, `Pierces the armor of ${names}`),
     who: (e) => e.armor / 100,
     min: 0.35,
   },
   {
-    id: 'mrStack', label: 'مقاومة سحرية عالية عندهم',
+    id: 'mrStack', get label() { return tx('مقاومة سحرية عالية عندهم', 'They stack magic resist'); },
     forDamage: 'magic',
     match: (it) => clamp01((it.stats.magicPenPct || 0) / 30) + (it.flags.mrShred ? 0.8 : 0) + clamp01((it.stats.magicPen || 0) / 18) * 0.4,
-    reason: (names) => `يخترق المقاومة السحرية عند ${names}`,
+    reason: (names) => tx(`يخترق المقاومة السحرية عند ${names}`, `Pierces the magic resist of ${names}`),
     who: (e) => e.mr / 90,
     min: 0.35,
   },
   {
-    id: 'hpStack', label: 'صحة عالية (دبابات)',
+    id: 'hpStack', get label() { return tx('صحة عالية (دبابات)', 'High health (tanks)'); },
     match: (it) => (it.flags.maxHpDamage ? 1 : 0),
-    reason: (names) => `ضرر حسب صحة الأعداء ضد ${names}`,
+    reason: (names) => tx(`ضرر حسب صحة الأعداء ضد ${names}`, `Damage based on enemy health, vs ${names}`),
     who: (e) => e.hp / 1500 + (e.archetype === 'tank' ? 0.5 : 0),
     min: 0.4,
   },
@@ -249,7 +250,7 @@ function recommend(dd, me, enemies, { gameMinutes = 0, limit = 6, evidence = nul
       const entry = prev || { item: it, score: 0, reasons: [], threats: [], fit: f, against: new Set() };
       names.forEach((n) => entry.against.add(n));
       entry.score += score;
-      entry.reasons.push(rule.reason(names.join(' و ') || 'الأعداء'));
+      entry.reasons.push(rule.reason(andJoin(names) || tx('الأعداء', 'the enemies')));
       entry.threats.push(rule.id);
       scored.set(it.id, entry);
     }
@@ -310,10 +311,10 @@ function recommendBoots(dd, threats, me, owned) {
   let reason = '';
   if (threats.cc > 0.55 || threats.magic > 0.62) {
     pick = byName("Mercury's Treads");
-    reason = threats.cc > 0.55 ? 'الأعداء عندهم شل حركة كثير' : 'أغلب ضرر الأعداء سحري';
+    reason = threats.cc > 0.55 ? tx('الأعداء عندهم شل حركة كثير', 'The enemies have lots of crowd control') : tx('أغلب ضرر الأعداء سحري', 'Most enemy damage is magic');
   } else if (threats.physical > 0.62 && threats.attackSpeed > 0.4) {
     pick = byName('Plated Steelcaps');
-    reason = 'الأعداء يعتمدون على الهجمات العادية';
+    reason = tx('الأعداء يعتمدون على الهجمات العادية', 'The enemies rely on basic attacks');
   }
   if (!pick) return null;
   if (!isTanky && arch !== 'enchanter' && pick.nameEn === 'Plated Steelcaps' && threats.physical < 0.72) return null;

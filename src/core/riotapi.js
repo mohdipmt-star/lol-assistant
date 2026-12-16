@@ -1,4 +1,5 @@
 'use strict';
+const { tx, bi } = require('./i18n');
 // Riot Games API client with rate limiting. The key is free (developer key, or
 // a personal key from developer.riotgames.com).
 const { request } = require('./http');
@@ -10,11 +11,11 @@ const REGIONAL = {
   oc1: 'sea', sg2: 'sea', tw2: 'sea', vn2: 'sea', ph2: 'sea', th2: 'sea',
 };
 
-const PLATFORM_NAMES = {
-  me1: 'الشرق الأوسط', euw1: 'أوروبا الغربية', eun1: 'أوروبا الشمالية والشرقية', tr1: 'تركيا',
-  na1: 'أمريكا الشمالية', kr: 'كوريا', br1: 'البرازيل', jp1: 'اليابان', la1: 'أمريكا اللاتينية الشمالية',
-  la2: 'أمريكا اللاتينية الجنوبية', oc1: 'أوقيانوسيا', ru: 'روسيا', sg2: 'سنغافورة', tw2: 'تايوان', vn2: 'فيتنام',
-};
+const PLATFORM_NAMES = bi({
+  me1: ['الشرق الأوسط', 'Middle East'], euw1: ['أوروبا الغربية', 'EU West'], eun1: ['أوروبا الشمالية والشرقية', 'EU Nordic & East'], tr1: ['تركيا', 'Turkey'],
+  na1: ['أمريكا الشمالية', 'North America'], kr: ['كوريا', 'Korea'], br1: ['البرازيل', 'Brazil'], jp1: ['اليابان', 'Japan'], la1: ['أمريكا اللاتينية الشمالية', 'LAN'],
+  la2: ['أمريكا اللاتينية الجنوبية', 'LAS'], oc1: ['أوقيانوسيا', 'Oceania'], ru: ['روسيا', 'Russia'], sg2: ['سنغافورة', 'Singapore'], tw2: ['تايوان', 'Taiwan'], vn2: ['فيتنام', 'Vietnam'],
+});
 
 class RateLimiter {
   constructor() {
@@ -68,7 +69,7 @@ class RiotApi {
       if (retries > 0) return this.get(host, path, retries - 1);
     }
     if (r.status === 401 || r.status === 403) {
-      this.keyError = 'مفتاح Riot API غير صالح أو منتهي (المفتاح التجريبي ينتهي كل 24 ساعة).';
+      this.keyError = tx('مفتاح Riot API غير صالح أو منتهي (المفتاح التجريبي ينتهي كل 24 ساعة).', 'Riot API key is invalid or expired (development keys expire every 24 hours).');
       throw Object.assign(new Error(this.keyError), { code: 'BAD_KEY', status: r.status });
     }
     if (r.status >= 500 && retries > 0) { await sleep(2000); return this.get(host, path, retries - 1); }
