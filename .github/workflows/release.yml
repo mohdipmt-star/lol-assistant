@@ -1,14 +1,31 @@
-# Builds the Windows version and publishes it as a GitHub release when a
-# version tag (v1.2.0, ...) is pushed. The program's "check for update" button
-# reads these releases. Free for public repositories.
+# Builds the Windows version and publishes it as a GitHub release whenever the
+# version in package.json changes on main (or when run by hand from Actions).
+# The program's "check for update" button reads these releases. Free for public repositories.
 name: release
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
   test:
+    needs: version
+    if: needs.version.outputs.exists == 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +34,7 @@ jobs:
       - run: npm ci
       - run: npm test
   windows:
-    needs: test
+    needs: [version, test]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,5 +52,8 @@ jobs:
           Compress-Archive -Path "dist/LoL Assistant-win32-x64/*" -DestinationPath "LoL-Assistant-win64.zip"
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: مساعد LoL ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: LoL-Assistant-win64.zip
           generate_release_notes: true
